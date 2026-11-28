@@ -139,7 +139,7 @@ Soduto implements the following KDE Connect plugin features (compatible with any
 
 ### Beyond the Protocol (both devices require Soduto sibling clients)
 
-- [x] Webcam (experimental): Stream live video from a remote device's camera to macOS and use it as webcam
+- [ ] Webcam (experimental): Stream live video from a remote device's camera to macOS and use it as webcam
 
 ---
 ## Building
