@@ -33,6 +33,8 @@ final class WebcamPreviewModel: ObservableObject {
     @Published var streamFPS: Int = 30
     @Published var streamBitrateBps: Int = -1
     @Published var isRestarting: Bool = false
+    /// Explains a sustained stall under the spinner; cleared by the next decoded frame.
+    @Published var overlayMessage: String?
     var lastPixelBuffer: CVPixelBuffer?
     
     let displayLayer = AVSampleBufferDisplayLayer()
@@ -58,6 +60,7 @@ final class WebcamPreviewModel: ObservableObject {
         if let sb = sampleBuffer { displayLayer.enqueue(sb) }
         lastPixelBuffer = pixelBuffer
         if isRestarting { isRestarting = false }
+        if overlayMessage != nil { overlayMessage = nil }
     }
     
     func flipCamera() {
@@ -391,10 +394,19 @@ struct WebcamPreviewContentView: View {
                 Color.black
             }
             Color.black.opacity(0.35)
-            ProgressView()
-                .progressViewStyle(.circular)
-                .scaleEffect(1.4)
-                .tint(.white)
+            VStack(spacing: 16) {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .scaleEffect(1.4)
+                    .tint(.white)
+                if let message = model.overlayMessage {
+                    Text(message)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(.white)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: model.overlayMessage)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

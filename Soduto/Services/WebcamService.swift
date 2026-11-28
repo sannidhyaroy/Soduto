@@ -71,6 +71,10 @@ public class WebcamService: IncomingService {
     private var streamState: StreamState = .idle
     private var streamRequestTimeoutWork: DispatchWorkItem?
     private var keyframeRequestWork: DispatchWorkItem?
+    /// When the current video stall began; `nil` while frames are arriving.
+    private var stallStartedAt: Date?
+    /// Whether the current stall has passed `stallBackoffAfter`.
+    private var stallBackedOff = false
     
     /// Incremented every time a new stream is started. Captured in each window's
     /// `onClose` closure so that a deferred close of a *previous* window's
@@ -278,21 +282,49 @@ public class WebcamService: IncomingService {
         }
     }
     
-    /// Schedules a keyframe request 800 ms from now. Call after every successfully
-    /// reassembled video frame to keep resetting the timer. If 800 ms elapse with no
-    /// complete frame, Android is asked for an immediate IDR; the work then re-schedules
-    /// itself so requests continue until frames resume.
-    private func rescheduleKeyframeCheck() {
+    /// How long a stall lasts before keyframe requests back off and the overlay explains it.
+    private static let stallBackoffAfter: TimeInterval = 3
+
+    /// Called for every reassembled video frame; ends any stall and re-arms the stall check.
+    private func videoFrameArrived() {
+        stallStartedAt = nil
+        stallBackedOff = false
+        rescheduleKeyframeCheck()
+    }
+
+    /// Re-arms the stall check, which fires when no complete video frame arrives within `delay`.
+    ///
+    /// On a stall the overlay comes up and the phone is asked for a keyframe.
+    /// For the first seconds this repeats every 0.5 s, since a keyframe lost on the network is the usual cause.
+    /// After that it backs off to every 2 s, the phone's own keyframe interval, and the overlay says no video is arriving.
+    /// Requests never stop, so a bad link can still recover; the phone also forces a keyframe when its camera returns.
+    private func rescheduleKeyframeCheck(after delay: TimeInterval = 0.5) {
         keyframeRequestWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, case .streaming(let device, _) = self.streamState else { return }
-            Logger.services.warning("WebcamService: video stall, requesting keyframe")
+            let now = Date()
+            if self.stallStartedAt == nil {
+                self.stallStartedAt = now
+                Logger.services.warning("WebcamService: video stall, requesting keyframes")
+            }
+            let stalledFor = now.timeIntervalSince(self.stallStartedAt ?? now)
             self.previewWindowController?.beginRestart()
+
+            let backedOff = stalledFor >= Self.stallBackoffAfter
+            if backedOff {
+                if !self.stallBackedOff {
+                    self.stallBackedOff = true
+                    Logger.services.warning("WebcamService: no video for \(Int(Self.stallBackoffAfter)) s, backing off keyframe requests")
+                }
+                // Only state what the Mac can observe; it can't tell a taken camera from a bad link.
+                let message = device.isReachable ? "No video from \(device.name)" : "\(device.name) disconnected"
+                self.previewWindowController?.showStallMessage(message)
+            }
             device.send(DataPacket.webcamCameraControlPacket(requestKeyframe: true))
-            self.rescheduleKeyframeCheck()
+            self.rescheduleKeyframeCheck(after: backedOff ? 2 : 0.5)
         }
         keyframeRequestWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
     
     /// Sends a switch_camera packet while the stream is active.
@@ -454,7 +486,7 @@ public class WebcamService: IncomingService {
         } else if hdr.streamType == 0 {
             handleFragment(hdr: hdr, payload: payload, reassembly: &videoReassembly, currentKey: &currentVideoFrameKey) { [weak self] buf in
                 self?.decodeVideo(buf.data, ptsMs: buf.ptsMs, isKeyframe: buf.isKeyframe)
-                self?.rescheduleKeyframeCheck()
+                self?.videoFrameArrived()
             }
         }
     }
@@ -820,6 +852,8 @@ public class WebcamService: IncomingService {
         streamRequestTimeoutWork = nil
         keyframeRequestWork?.cancel()
         keyframeRequestWork = nil
+        stallStartedAt = nil
+        stallBackedOff = false
         
         udpSource?.cancel()   // cancel handler calls Darwin.close(sock)
         udpSource = nil
@@ -1031,6 +1065,11 @@ final class WebcamPreviewWindowController: NSWindowController, NSWindowDelegate 
     
     func beginRestart() {
         model.isRestarting = true
+    }
+
+    /// Shows `message` on the overlay until the next decoded frame clears it.
+    func showStallMessage(_ message: String) {
+        model.overlayMessage = message
     }
     
     func applyRotation(_ degrees: Int) {
