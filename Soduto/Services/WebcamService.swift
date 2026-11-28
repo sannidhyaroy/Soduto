@@ -1004,6 +1004,13 @@ final class WebcamPreviewWindowController: NSWindowController, NSWindowDelegate 
     private let audioEngine = AVAudioEngine()
     private let playerNode  = AVAudioPlayerNode()
     private var localKeyMonitor: Any?
+
+    /// The most audio allowed to wait for playback; arriving buffers are dropped beyond it.
+    private static let maxQueuedAudio: TimeInterval = 0.15
+    /// Frames scheduled on `playerNode` that it has not yet consumed; main thread only.
+    private var queuedAudioFrames: AVAudioFrameCount = 0
+    /// Whether arriving audio is currently being dropped, so the drop is logged once per run.
+    private var droppingAudio = false
     
     init(deviceName: String) {
         model = WebcamPreviewModel()
@@ -1103,8 +1110,30 @@ final class WebcamPreviewWindowController: NSWindowController, NSWindowDelegate 
         model.pushFrame(pixelBuffer, pts: pts)
     }
     
+    /// Schedules decoded audio while keeping the playback queue short.
+    ///
+    /// The player node plays its queue strictly in order at real-time speed, so audio that arrives late and then in a burst would otherwise stay late for the rest of the stream.
+    /// Dropping arrivals while more than `maxQueuedAudio` is queued bounds that delay, at the cost of a brief skip.
     func pushAudio(_ buffer: AVAudioPCMBuffer) {
-        playerNode.scheduleBuffer(buffer, completionHandler: nil)
+        let queuedSeconds = Double(queuedAudioFrames) / buffer.format.sampleRate
+        if queuedSeconds > Self.maxQueuedAudio {
+            if !droppingAudio {
+                droppingAudio = true
+                Logger.services.info("WebcamService: audio queue over \(Int(Self.maxQueuedAudio * 1000)) ms, dropping buffers")
+            }
+            return
+        }
+        droppingAudio = false
+
+        let frames = buffer.frameLength
+        queuedAudioFrames += frames
+        // Consumed rather than played back: only the player's own queue can accumulate delay, while the output device adds a fixed latency (large for Bluetooth headphones) that must not count against the cap.
+        playerNode.scheduleBuffer(buffer, completionCallbackType: .dataConsumed) { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.queuedAudioFrames -= min(frames, self.queuedAudioFrames)
+            }
+        }
         if !playerNode.isPlaying { playerNode.play() }
     }
     
