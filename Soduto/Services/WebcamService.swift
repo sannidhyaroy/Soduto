@@ -262,8 +262,10 @@ public class WebcamService: IncomingService {
             Logger.services.info("WebcamService: sent request_stream udp port=\(port)")
             
             let work = DispatchWorkItem { [weak self] in
-                guard let self, case .requestSent = self.streamState else { return }
+                guard let self, case .requestSent(let device, _) = self.streamState else { return }
                 Logger.services.error("WebcamService: stream request timed out; no stream_status received")
+                // A late phone could still start streaming after this and keep its camera on, so tell it to stop.
+                device.send(DataPacket.webcamStopPacket())
                 self.teardown()
                 let alert = NSAlert()
                 alert.alertStyle = .warning
