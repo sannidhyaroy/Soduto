@@ -177,6 +177,13 @@ extension DataPacket {
     
     // MARK: Public static methods
     
+    /// Whether `deviceId` has the format KDE Connect requires: 32 to 38 characters of `a-z`, `A-Z`, `0-9`, `_` and `-`.
+    /// Same rule as `DeviceInfo.isValidDeviceId` in KDE Connect desktop and Android, which reject identities that don't match it.
+    /// Device IDs name folders on disk, such as the contacts cache, so this also keeps them from being `..` or containing `/`.
+    public static func isValidDeviceId(_ deviceId: String) -> Bool {
+        return deviceId.range(of: "^[a-zA-Z0-9_-]{32,38}$", options: .regularExpression) != nil
+    }
+    
     public static func identityPacket(config: HostConfiguration) -> DataPacket {
         return identityPacket(additionalProperties: nil, config: config)
     }
@@ -231,7 +238,8 @@ extension DataPacket {
     
     public func getDeviceId() throws -> String {
         try self.validateIdentityType()
-        guard let deviceId = body[IdentityProperty.deviceId.rawValue] as? String else { throw IdentityError.invalidDeviceId }
+        guard let deviceId = body[IdentityProperty.deviceId.rawValue] as? String,
+              DataPacket.isValidDeviceId(deviceId) else { throw IdentityError.invalidDeviceId }
         return deviceId
     }
     
@@ -274,19 +282,19 @@ extension DataPacket {
     public func getClientName() -> String? {
         return body[IdentityProperty.clientName.rawValue] as? String
     }
-
+    
     public func getClientVersion() -> String? {
         return body[IdentityProperty.clientVersion.rawValue] as? String
     }
-
+    
     public func getPlatformName() -> String? {
         return body[IdentityProperty.platformName.rawValue] as? String
     }
-
+    
     public func getPlatformVersion() -> String? {
         return body[IdentityProperty.platformVersion.rawValue] as? String
     }
-
+    
     public func validateIdentityType() throws {
         guard type == DataPacket.identityPacketType else { throw IdentityError.wrongType }
     }
