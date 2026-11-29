@@ -763,9 +763,20 @@ public class ShareService: NSObject, Service, DownloadTaskDelegate, ConnectionDe
             return
         }
         
+        // The sender controls the filename, so reduce it to one path component, or "../" could place the file outside Downloads
+        // Everything below (the .part file, the final rename, the HUD and notifications) uses the sanitized name
+        guard let safeFileName = URL.sanitizedFileName(fileName) else {
+            Logger.services.error("Rejected file transfer with unsafe filename '\(fileName, privacy: .public)' from '\(device.name, privacy: .public)'")
+            self.handleEarlyDownloadFailure(deviceId: device.id, deviceName: device.name, fileName: fileName)
+            return
+        }
+        if safeFileName != fileName {
+            Logger.services.notice("Sanitized received filename '\(fileName, privacy: .public)' to '\(safeFileName, privacy: .public)'")
+        }
+        
         do {
-            let url = try URL(forDownloadedFile: fileName)
-            self.downloadFile(downloadTask: task, fileName: fileName, destUrl: url, deviceName: device.name, deviceId: device.id, totalBytes: totalBytes)
+            let url = try URL(forDownloadedFile: safeFileName)
+            self.downloadFile(downloadTask: task, fileName: safeFileName, destUrl: url, deviceName: device.name, deviceId: device.id, totalBytes: totalBytes)
         } catch {
             Logger.services.error("Failed to resolve download destination for '\(fileName, privacy: .public)': \(error, privacy: .public)")
             self.handleEarlyDownloadFailure(deviceId: device.id, deviceName: device.name, fileName: fileName)
