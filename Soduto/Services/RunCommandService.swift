@@ -91,6 +91,7 @@ public class RunCommandService: BidirectionalService {
     
     public func configure(with userDefaults: UserDefaults) {
         self.userDefaults = userDefaults
+        // Transitional: this override exists only for the 3.x migration below, remove it in 5.0.0 with `migrateLegacyCommands()`
         self.migrateLegacyCommands()
     }
     
@@ -100,7 +101,8 @@ public class RunCommandService: BidirectionalService {
     /// Commands already under the new key are kept, and an old command is only added when its `uuid` is not already there.
     /// The old key is deleted only after the new key is read back and every old command is confirmed present in it.
     /// Data that fails to decode is left untouched, so a failed migration never loses commands and is retried on the next launch.
-    /// Remove in 5.0.0, once upgrades straight from 3.x are no longer expected.
+    /// Transitional: remove in 5.0.0, once upgrades straight from 3.x are no longer expected.
+    /// Removing it means deleting this function and the `configure(with:)` override that calls it, so the default `ServiceBase` implementation applies again.
     private func migrateLegacyCommands() {
         let legacyKey = "runCommands"
         let currentKey = AppDefaultsStore.Preferences.Services.RunCommand.commandsKey
