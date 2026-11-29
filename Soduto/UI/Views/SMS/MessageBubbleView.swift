@@ -444,56 +444,101 @@ private struct LinkifiedTextView: NSViewRepresentable {
     
     final class Coordinator: NSObject, NSTextViewDelegate {
         /// Intercept every link click so we can:
-        /// • Route `tel:` to the model (open thread in-app instead of FaceTime)
-        /// • Show a confirmation alert for `http(s)://` / `mailto:` before opening, so users get a chance to inspect the URL (phishing defence: a sender can make the visible text differ from the actual URL target)
+        /// • Route `tel:` and `sms:` to the model (open the thread in-app instead of FaceTime or Messages, which can't send through the phone)
+        /// • Refuse `file:` links, since a text message has no legitimate reason to open a file or app on this Mac
+        /// • Refuse network links such as `smb:` or `vnc:`, which connect this Mac to another computer and can send it the user's name or password
+        /// • Ask before opening any other link, showing the full URL, its website and the app it opens in (phishing defence: `https://apple.com@evil.example` really goes to `evil.example`, and app links can act as soon as they open)
         ///
         /// Returning `true` always suppresses `NSTextView`'s default `NSWorkspace.open`; we open ourselves when the user confirms.
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
             guard let url = (link as? URL) ?? (link as? String).flatMap(URL.init(string:)) else {
-                return false
+                return true
             }
             switch url.scheme?.lowercased() {
-            case "tel":
-                let raw = url.absoluteString
-                let prefixEnd = raw.range(of: ":")?.upperBound ?? raw.startIndex
-                let number = String(raw[prefixEnd...]).removingPercentEncoding ?? String(raw[prefixEnd...])
-                (textView as? AutoSizingTextView)?.onTelLinkClick?(number)
+            case "tel", "sms":
+                (textView as? AutoSizingTextView)?.onTelLinkClick?(Self.phoneNumber(from: url))
                 return true
-            case "http", "https", "mailto":
-                Self.confirmAndOpen(url, in: textView.window)
+            case "file":
+                Self.refuseLink(url, title: "Soduto doesn't open file links from messages", reason: "This link points to a file or app on your Mac, and a text message has no legitimate reason to open one.", in: textView.window)
+                return true
+            case let scheme? where Self.networkSchemes.contains(scheme):
+                Self.refuseLink(url, title: "Soduto doesn't open network links from messages", reason: "This link connects your Mac to another computer and can send it your user name or password. If you trust the sender, copy the link and open it yourself.", in: textView.window)
                 return true
             default:
-                // Unknown / app-specific schemes; let the system handle it as before
-                return false
+                Self.confirmAndOpen(url, in: textView.window)
+                return true
             }
         }
         
-        /// Modal confirmation before launching the default app for a URL.
-        /// Shows the full URL so users can spot typo-squat / lookalike domains before they commit.
+        /// Schemes that connect this Mac to another computer: file shares, screen sharing and remote shells.
+        private static let networkSchemes: Set<String> = ["smb", "cifs", "afp", "nfs", "ftp", "ftps", "sftp", "vnc", "ssh", "telnet"]
+        
+        /// The phone number in a `tel:` or `sms:` link, without the scheme or any parameters such as `&body=` or `;ext=`.
+        private static func phoneNumber(from url: URL) -> String {
+            let raw = url.absoluteString
+            let afterScheme = raw[(raw.range(of: ":")?.upperBound ?? raw.startIndex)...].drop(while: { $0 == "/" })
+            let number = afterScheme.prefix(while: { !"?&;".contains($0) })
+            return String(number).removingPercentEncoding ?? String(number)
+        }
+        
+        /// Tells the user a link from a message won't be opened, with the reason, and offers to copy it.
+        private static func refuseLink(_ url: URL, title: String, reason: String, in window: NSWindow?) {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = title
+            alert.informativeText = "\(reason)\n\n\(Self.truncatedMiddle(url.absoluteString, maxLength: 80))"
+            alert.addButton(withTitle: "OK")
+            alert.addButton(withTitle: "Copy Link")
+            Self.present(alert, in: window) { response in
+                guard response == .alertSecondButtonReturn else { return }
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(url.absoluteString, forType: .string)
+            }
+        }
+        
+        /// Shows `alert` as a sheet on the message window when there is one, otherwise app-modal.
+        private static func present(_ alert: NSAlert, in window: NSWindow?, completion: @escaping (NSApplication.ModalResponse) -> Void) {
+            if let window {
+                alert.beginSheetModal(for: window, completionHandler: completion)
+            } else {
+                completion(alert.runModal())
+            }
+        }
+        
+        /// Modal confirmation before opening a URL in the app that handles it.
+        /// Shows the full URL, its website for web links, and the app it opens in, so users can spot lookalike domains and unexpected apps before they commit.
         /// The alert is sheet-attached to the message window when possible so it doesn't steal focus from the rest of the app.
         private static func confirmAndOpen(_ url: URL, in window: NSWindow?) {
-            let alert = NSAlert()
-            alert.alertStyle = .informational
-            alert.messageText = "Open this link?"
             // Show the URL, truncating in the middle for very long ones so both the scheme/host (left) and the path/query (right) stay visible; both are useful for spotting suspicious URLs
             // An unbroken URL string has no spaces for NSAlert to wrap on, so a long one can force the alert very wide and push the security-relevant host out of the immediately visible area
             let displayUrl = Self.truncatedMiddle(url.absoluteString, maxLength: 80)
-            alert.informativeText = "Soduto will open the following link in your default app:\n\n\(displayUrl)"
+            let alert = NSAlert()
+            alert.alertStyle = .informational
+            guard let appUrl = NSWorkspace.shared.urlForApplication(toOpen: url) else {
+                alert.messageText = "No app can open this link"
+                alert.informativeText = displayUrl
+                alert.addButton(withTitle: "OK")
+                Self.present(alert, in: window) { _ in }
+                return
+            }
+            let appName = FileManager.default.displayName(atPath: appUrl.path)
+            alert.messageText = "Open this link?"
+            var details = "Soduto will open the following link in \(appName):\n\n\(displayUrl)"
+            // The website is what the link really opens, which tricks like `https://apple.com@evil.example` or lookalike punycode hosts hide in the full URL
+            if ["http", "https"].contains(url.scheme?.lowercased() ?? ""), let host = url.host {
+                details += "\n\nWebsite: \(host)"
+            }
+            alert.informativeText = details
             alert.addButton(withTitle: "Open Link")
             alert.addButton(withTitle: "Cancel")
             // Make Cancel the safe default; pressing Enter does NOT open the link
             alert.buttons.first?.keyEquivalent = ""
             alert.buttons.last?.keyEquivalent = "\r"
             
-            let runAndHandle: (NSApplication.ModalResponse) -> Void = { response in
+            Self.present(alert, in: window) { response in
                 if response == .alertFirstButtonReturn {
                     NSWorkspace.shared.open(url)
                 }
-            }
-            if let window {
-                alert.beginSheetModal(for: window, completionHandler: runAndHandle)
-            } else {
-                runAndHandle(alert.runModal())
             }
         }
         
