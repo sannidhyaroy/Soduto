@@ -621,6 +621,10 @@ class SftpFileSystem: NSObject, FileSystem {
             for component in name.components {
                 let filename = component.filename
                 guard filename != "." && filename != ".." else { continue }
+                guard !filename.contains("/") else {
+                    Logger.filesystem.error("Skipping listed item with a \"/\" in its name: \(filename, privacy: .public)")
+                    continue
+                }
                 if isCancelled() { throw SftpError.operationCancelled }
                 
                 let isDir = component.attributes.permissions.map { $0 & 0o40000 != 0 } ?? false

@@ -18,9 +18,13 @@ public extension URL {
     
     /// Reduces an untrusted filename, such as one sent by another device, to a single path component.
     /// Everything up to the last "/" is dropped, which turns "../../x" into "x", so a file can't land outside the folder it's saved in.
+    /// ":" (shown as "/" in Finder) and "\" become "_", and surrounding whitespace is trimmed.
     /// Returns nil when what's left still doesn't name a file, such as "", ".", ".." or "/".
     static func sanitizedFileName(_ fileName: String) -> String? {
         let name = (fileName as NSString).lastPathComponent
+            .replacingOccurrences(of: ":", with: "_")
+            .replacingOccurrences(of: "\\", with: "_")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name != ".", name != "..", !name.contains("/") else { return nil }
         return name
     }

@@ -270,15 +270,11 @@ public class ShareService: NSObject, Service, DownloadTaskDelegate, ConnectionDe
                 let directory = ShareService.sharedTextDirectory
                 let fileName = try dataPacket.getFilename() ?? "\(UUID().uuidString).txt"
                 
-                // Sanitize filename by extracting only the last path component to prevent path traversal attacks
-                let sanitizedFileName = URL(fileURLWithPath: "").appendingPathComponent(fileName, isDirectory: false).lastPathComponent
-                let fullURL = directory.appendingPathComponent(sanitizedFileName, isDirectory: false)
-                
-                // Verify the resolved path is still within the shared text directory
-                guard fullURL.path.hasPrefix(directory.path) else {
-                    Logger.services.error("Rejected text file with suspicious filename: \(fileName, privacy: .public)")
+                guard let sanitizedFileName = URL.sanitizedFileName(fileName) else {
+                    Logger.services.error("Rejected text file with unsafe filename: \(fileName, privacy: .public)")
                     return false
                 }
+                let fullURL = directory.appendingPathComponent(sanitizedFileName, isDirectory: false)
                 
                 try text.write(to: fullURL, atomically: true, encoding: .utf8)
                 NSWorkspace.shared.open(fullURL)
@@ -763,20 +759,10 @@ public class ShareService: NSObject, Service, DownloadTaskDelegate, ConnectionDe
             return
         }
         
-        // The sender controls the filename, so reduce it to one path component, or "../" could place the file outside Downloads
-        // Everything below (the .part file, the final rename, the HUD and notifications) uses the sanitized name
-        guard let safeFileName = URL.sanitizedFileName(fileName) else {
-            Logger.services.error("Rejected file transfer with unsafe filename '\(fileName, privacy: .public)' from '\(device.name, privacy: .public)'")
-            self.handleEarlyDownloadFailure(deviceId: device.id, deviceName: device.name, fileName: fileName)
-            return
-        }
-        if safeFileName != fileName {
-            Logger.services.notice("Sanitized received filename '\(fileName, privacy: .public)' to '\(safeFileName, privacy: .public)'")
-        }
-        
         do {
-            let url = try URL(forDownloadedFile: safeFileName)
-            self.downloadFile(downloadTask: task, fileName: safeFileName, destUrl: url, deviceName: device.name, deviceId: device.id, totalBytes: totalBytes)
+            let url = try URL(forDownloadedFile: fileName)
+            let sanitizedFileName = url.lastPathComponent
+            self.downloadFile(downloadTask: task, fileName: sanitizedFileName, destUrl: url, deviceName: device.name, deviceId: device.id, totalBytes: totalBytes)
         } catch {
             Logger.services.error("Failed to resolve download destination for '\(fileName, privacy: .public)': \(error, privacy: .public)")
             self.handleEarlyDownloadFailure(deviceId: device.id, deviceName: device.name, fileName: fileName)

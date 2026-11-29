@@ -388,7 +388,9 @@ extension MediaPlayerService {
                     fileExtension = "png"
                 }
                 
-                let fileName = "\(info.playerIdentity)-albumart-\(Int(Date().timeIntervalSince1970)).\(fileExtension)"
+                // The player name comes from the phone and may contain "/", which would move the file out of the temporary directory
+                let playerLabel = info.playerIdentity.replacingOccurrences(of: "/", with: "-")
+                let fileName = "\(playerLabel)-albumart-\(Int(Date().timeIntervalSince1970)).\(fileExtension)"
                 
                 let finalFileURL = try self.renamePartFile(url: info.partFileURL, to: fileName)
                 Logger.services.debug("MPRIS::Album art downloaded to: \(finalFileURL.path, privacy: .public)")
@@ -1184,9 +1186,11 @@ extension MediaPlayerService {
     }
     
     private func copyFileFromCache(url fileURL: URL, playerIdentity: String) throws -> URL {
-        let temporaryDirectory = NSTemporaryDirectory()
-        let fileName = "\(playerIdentity)-\(UUID().uuidString).png"
-        let finalURL = URL(fileURLWithPath: fileName, relativeTo: URL(fileURLWithPath: temporaryDirectory, isDirectory: true))
+        let temporaryDirectory = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        // The player name comes from the phone and may contain "/", which would move the copy out of the temporary directory
+        let playerLabel = playerIdentity.replacingOccurrences(of: "/", with: "-")
+        let fileName = "\(playerLabel)-\(UUID().uuidString).png"
+        let finalURL = temporaryDirectory.appendingPathComponent(fileName, isDirectory: false)
         try FileManager.default.copyItem(at: fileURL, to: finalURL)
         return finalURL
     }

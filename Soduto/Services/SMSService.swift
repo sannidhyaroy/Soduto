@@ -591,12 +591,7 @@ public class SMSService: NSObject, IncomingService, ObservableObject, DownloadTa
     /// If the supplied `mimeType` resolves to a known file extension AND the filename lacks one, append it.
     /// Keeps `NSImage(contentsOf:)` from falling through to the `kCGImageSourceTypeIdentifierHint:public.data` warning path.
     private static func sanitizedFilename(_ raw: String, mimeType: String? = nil) -> String {
-        let base = (raw as NSString).lastPathComponent
-        let stripped = base.replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "\\", with: "_")
-            .replacingOccurrences(of: ":", with: "_")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let safe = stripped.isEmpty ? "attachment" : stripped
+        let safe = URL.sanitizedFileName(raw) ?? "attachment"
         
         guard (safe as NSString).pathExtension.isEmpty,
               let mimeType, !mimeType.isEmpty,
