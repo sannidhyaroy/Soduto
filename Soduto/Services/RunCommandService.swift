@@ -87,6 +87,72 @@ public class RunCommandService: BidirectionalService {
     private var remoteCommands: [Device.Id: [String: [String: String]]] = [:]
     
     
+    // MARK: ServiceBase
+    
+    public func configure(with userDefaults: UserDefaults) {
+        self.userDefaults = userDefaults
+        self.migrateLegacyCommands()
+    }
+    
+    /// Moves Run Commands saved by Soduto 3.x under the old `runCommands` key into `commandsKey`.
+    /// Users who never saved a command have no old key, so nothing happens for them.
+    /// The old entries have no `shell` or `isEnabled`, so they get `/bin/sh`, the shell 3.x ran every command with, and stay enabled as they were in 3.x.
+    /// Commands already under the new key are kept, and an old command is only added when its `uuid` is not already there.
+    /// The old key is deleted only after the new key is read back and every old command is confirmed present in it.
+    /// Data that fails to decode is left untouched, so a failed migration never loses commands and is retried on the next launch.
+    /// Remove in 5.0.0, once upgrades straight from 3.x are no longer expected.
+    private func migrateLegacyCommands() {
+        let legacyKey = "runCommands"
+        let currentKey = AppDefaultsStore.Preferences.Services.RunCommand.commandsKey
+        guard let legacyData = userDefaults.data(forKey: legacyKey) else { return }
+        
+        guard let decodedLegacyCommands = try? JSONDecoder().decode([Command].self, from: legacyData) else {
+            Logger.services.error("Couldn't decode run commands saved under the legacy key, leaving them in place")
+            return
+        }
+        // Keep `/bin/sh` rather than the `/bin/zsh` default, so a migrated command never changes how it runs
+        let legacyCommands = decodedLegacyCommands.map { command in
+            var command = command
+            command.shell = "/bin/sh"
+            return command
+        }
+        // An empty saved list holds nothing to carry over, so it's removed without creating the new key
+        guard !legacyCommands.isEmpty else {
+            userDefaults.removeObject(forKey: legacyKey)
+            return
+        }
+        
+        var existingCommands: [Command] = []
+        if let currentData = userDefaults.data(forKey: currentKey) {
+            guard let decoded = try? JSONDecoder().decode([Command].self, from: currentData) else {
+                Logger.services.error("Couldn't decode current run commands, leaving the legacy run commands in place")
+                return
+            }
+            existingCommands = decoded
+        }
+        
+        // Nothing is written when an earlier launch already copied everything but didn't get to delete the old key
+        let existingIds = Set(existingCommands.map(\.uuid))
+        let addedCommands = legacyCommands.filter { !existingIds.contains($0.uuid) }
+        if !addedCommands.isEmpty {
+            guard let data = try? JSONEncoder().encode(existingCommands + addedCommands) else {
+                Logger.services.error("Couldn't encode migrated run commands, leaving the legacy run commands in place")
+                return
+            }
+            userDefaults.set(data, forKey: currentKey)
+        }
+        
+        guard let savedData = userDefaults.data(forKey: currentKey),
+              let savedCommands = try? JSONDecoder().decode([Command].self, from: savedData),
+              Set(legacyCommands.map(\.uuid)).isSubset(of: Set(savedCommands.map(\.uuid))) else {
+            Logger.services.error("Migrated run commands didn't read back intact, leaving the legacy run commands in place")
+            return
+        }
+        userDefaults.removeObject(forKey: legacyKey)
+        Logger.services.info("Migrated \(addedCommands.count, privacy: .public) of \(legacyCommands.count, privacy: .public) run commands from the legacy storage key")
+    }
+    
+    
     // MARK: Service
     
     public func handleDataPacket(_ dataPacket: DataPacket, fromDevice device: Device, onConnection connection: Connection) -> Bool {
