@@ -14,7 +14,9 @@
 //
 // BUNDLE_ID: the main app's bundle identifier. All other targets derive from it:
 //   Soduto Share   → $(BUNDLE_ID).Soduto-Share
-//   SodutoFiles    → $(BUNDLE_ID)Files
+//   Soduto Files   → $(BUNDLE_ID)-Files
+//   SodutoLauncher → $(BUNDLE_ID)Launcher
+//   SodutoTests    → $(BUNDLE_ID)Tests
 
 DEVELOPMENT_TEAM = <YOUR DEVELOPMENT TEAM>
 BUNDLE_ID = com.soduto.Soduto

@@ -10,7 +10,7 @@
 // https://developer.apple.com/documentation/xcode/adding-a-build-configuration-file-to-your-project
 
 // Pulls in local developer-specific settings when present.
-// Copy `LocalConfig.xcconfig.sample` → `LocalConfig.xcconfig` and fill in your values.
+// Copy `LocalConfig.xcconfig.example` → `LocalConfig.xcconfig` and fill in your values.
 // `LocalConfig.xcconfig` is untracked by git, never commit it.
 
 #include? "LocalConfig.xcconfig"
