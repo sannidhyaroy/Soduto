@@ -41,18 +41,20 @@ struct VolumeBar: View {
             // Transparent hit area: keeps the ZStack at full height/width
             Color.clear
             
-            // Track background
+            // Track background, with the filled portion drawn over it.
+            // The fill is an overlay so its width, derived from the measured barWidth, can't raise the bar's own minimum width.
+            // As a ZStack child it did, and at 100% volume the bar could never shrink again, so the dashboard window grew every time its sidebar was shown.
             Capsule()
                 .fill(Color.secondary.opacity(0.3))
                 .frame(height: trackH)
                 .frame(maxWidth: .infinity)
-            
-            // Filled portion
-            if displayValue > 0 && barWidth > 0 {
-                Capsule()
-                    .fill(Color.accentColor)
-                    .frame(width: thumbX, height: trackH)
-            }
+                .overlay(alignment: .leading) {
+                    if displayValue > 0 && barWidth > 0 {
+                        Capsule()
+                            .fill(Color.accentColor)
+                            .frame(width: thumbX, height: trackH)
+                    }
+                }
             
             // Thumb: fades in on hover / drag
             Circle()
