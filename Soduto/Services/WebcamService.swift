@@ -212,8 +212,7 @@ public class WebcamService: IncomingService {
     
     public func cleanup(for device: Device) {
         switch streamState {
-        case .requestSent(let d, _) where d.id == device.id,
-             .streaming(let d, _)  where d.id == device.id:
+        case .requestSent(let d, _) where d.id == device.id, .streaming(let d, _) where d.id == device.id:
             teardown()
         default:
             break
@@ -284,14 +283,14 @@ public class WebcamService: IncomingService {
     
     /// How long a stall lasts before keyframe requests back off and the overlay explains it.
     private static let stallBackoffAfter: TimeInterval = 3
-
+    
     /// Called for every reassembled video frame; ends any stall and re-arms the stall check.
     private func videoFrameArrived() {
         stallStartedAt = nil
         stallBackedOff = false
         rescheduleKeyframeCheck()
     }
-
+    
     /// Re-arms the stall check, which fires when no complete video frame arrives within `delay`.
     ///
     /// On a stall the overlay comes up and the phone is asked for a keyframe.
@@ -309,7 +308,7 @@ public class WebcamService: IncomingService {
             }
             let stalledFor = now.timeIntervalSince(self.stallStartedAt ?? now)
             self.previewWindowController?.beginRestart()
-
+            
             let backedOff = stalledFor >= Self.stallBackoffAfter
             if backedOff {
                 if !self.stallBackedOff {
@@ -1004,7 +1003,7 @@ final class WebcamPreviewWindowController: NSWindowController, NSWindowDelegate 
     private let audioEngine = AVAudioEngine()
     private let playerNode  = AVAudioPlayerNode()
     private var localKeyMonitor: Any?
-
+    
     /// The most audio allowed to wait for playback; arriving buffers are dropped beyond it.
     private static let maxQueuedAudio: TimeInterval = 0.15
     /// Frames scheduled on `playerNode` that it has not yet consumed; main thread only.
@@ -1073,7 +1072,7 @@ final class WebcamPreviewWindowController: NSWindowController, NSWindowDelegate 
     func beginRestart() {
         model.isRestarting = true
     }
-
+    
     /// Shows `message` on the overlay until the next decoded frame clears it.
     func showStallMessage(_ message: String) {
         model.overlayMessage = message
@@ -1124,7 +1123,7 @@ final class WebcamPreviewWindowController: NSWindowController, NSWindowDelegate 
             return
         }
         droppingAudio = false
-
+        
         let frames = buffer.frameLength
         queuedAudioFrames += frames
         // Consumed rather than played back: only the player's own queue can accumulate delay, while the output device adds a fixed latency (large for Bluetooth headphones) that must not count against the cap.
