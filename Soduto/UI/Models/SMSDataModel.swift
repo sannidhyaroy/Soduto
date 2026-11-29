@@ -162,6 +162,7 @@ final class SMSDataModel: ObservableObject {
     
     /// Tapping (or right-clicking → "Send Message") a phone number inside a bubble.
     /// Looks for an existing 1-on-1 thread matching the normalized number; jumps to it if found, otherwise flips into compose mode pre-populated with the number.
+    /// When that thread is already open, shows an "Already in this conversation" toast so the tap visibly does something.
     /// Group threads are intentionally NOT matched here: a 1-on-1 tap shouldn't drop the user into a group conversation that happens to include the number.
     func openOrStartThread(forPhoneNumber rawNumber: String) {
         let trimmed = rawNumber.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -170,6 +171,10 @@ final class SMSDataModel: ObservableObject {
         guard !normalized.isEmpty else { return }
         
         if let existingId = matchingThreadId(for: [normalized]) {
+            if existingId == selectedThreadId && !composingNew {
+                HUDToast.show("Already in this conversation", style: .info)
+                return
+            }
             if composingNew {
                 composingNew = false
                 draftRecipients = []
