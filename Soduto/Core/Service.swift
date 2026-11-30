@@ -20,6 +20,7 @@ public protocol Service: DeviceDataPacketHandler {
     
     func setup(for device: Device)
     func cleanup(for device: Device)
+    func forgetData(for device: Device)
     
     func actions(for device: Device) -> [ServiceAction]
     func performAction(_ id: ServiceAction.Id, forDevice device: Device, userInfo: [String: Any]?)
@@ -35,6 +36,7 @@ public protocol Service: DeviceDataPacketHandler {
 
 extension Service {
     var id: Id { return type(of: self).serviceId }
+    public func forgetData(for device: Device) {}
     public func configure(with userDefaults: UserDefaults) {}
 }
 

@@ -126,13 +126,16 @@ public class DeviceManager: ConnectionProviderDelegate, DeviceDelegate, DeviceDa
     public func device(_ device: Device, didChangePairingStatus status: PairingStatus) {
         Logger.device.debug("device(<\(String(describing: device), privacy: .public)> didChangePairingStatus:<\(String(describing: status), privacy: .public)>)")
         
-        if device.isReachable {
-            if status == .Paired {
+        if status == .Paired {
+            if device.isReachable {
                 self.serviceManager.setup(for: device)
             }
-            else {
+        }
+        else {
+            if device.isReachable {
                 self.serviceManager.cleanup(for: device)
             }
+            self.serviceManager.forgetData(for: device)
         }
         
         // Update pairing window based on status

@@ -77,10 +77,17 @@ public class ServiceManager: CapabilitiesDataSource {
         }
     }
     
-    /// Cleanup services for provided device. This is done when device becomes unavailable or not unpaired
+    /// Cleanup services for provided device. This is done when device becomes unavailable or is no longer paired
     public func cleanup(for device: Device) {
         for service in self.services {
             service.cleanup(for: device)
+        }
+    }
+    
+    /// Forget data services delete anything stored for provided device. This is done when device is no longer paired, since its certificate is dropped
+    public func forgetData(for device: Device) {
+        for service in self.services {
+            service.forgetData(for: device)
         }
     }
 }

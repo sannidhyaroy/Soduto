@@ -138,6 +138,25 @@ public class ContactsService: IncomingService, ObservableObject {
     public func cleanup(for device: Device) {
         devices.removeValue(forKey: device.id)
         // Keep the on-disk + in-memory cache around so it's immediately available on reconnect
+        // It's deleted in `forgetData(for:)` once the device is no longer paired
+    }
+    
+    public func forgetData(for device: Device) {
+        devices.removeValue(forKey: device.id)
+        vcardsByUID.removeValue(forKey: device.id)
+        phoneIndex.removeValue(forKey: device.id)
+        resolveCache.removeAllObjects()
+        
+        // File work runs off the main thread, like the cache writes
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let dir = self?.cacheDirectory(for: device.id) else { return }
+            do {
+                try FileManager.default.removeItem(at: dir)
+                Logger.services.info("Deleted cached contacts of unpaired device \(device.id, privacy: .public)")
+            } catch {
+                Logger.services.error("Couldn't delete cached contacts of unpaired device \(device.id, privacy: .public): \(error, privacy: .public)")
+            }
+        }
     }
     
     public func actions(for device: Device) -> [ServiceAction] {
