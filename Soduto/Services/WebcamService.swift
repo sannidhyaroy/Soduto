@@ -129,8 +129,8 @@ public class WebcamService: IncomingService {
     // MARK: Service protocol
     
     public func handleDataPacket(_ dataPacket: DataPacket, fromDevice device: Device, onConnection connection: Connection) -> Bool {
-        Logger.services.debug("WebcamService.handleDataPacket: type=\(dataPacket.type, privacy: .public)")
         guard dataPacket.type == DataPacket.webcamStreamStatusPacketType else { return false }
+        Logger.services.debug("WebcamService.handleDataPacket: type=\(dataPacket.type, privacy: .public)")
         guard incomingEnabled else { return true }
         
         let streaming = dataPacket.body["streaming"] as? Bool ?? false
