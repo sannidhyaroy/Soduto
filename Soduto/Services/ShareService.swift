@@ -136,7 +136,7 @@ public class ShareService: NSObject, Service, DownloadTaskDelegate, ConnectionDe
     /// Isolated from the generic temp dir so it can be wiped safely on first device setup
     private static let sharedTextDirectory: URL = {
         let dir = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("com.soduto.Soduto", isDirectory: true)
+            .appendingPathComponent(AppDefaultsStore.mainBundleId, isDirectory: true)
             .appendingPathComponent("SharedText", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir

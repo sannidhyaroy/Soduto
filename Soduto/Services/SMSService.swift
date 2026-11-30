@@ -39,9 +39,8 @@ public class SMSService: NSObject, IncomingService, ObservableObject, DownloadTa
         guard let cachesRoot = try? FileManager.default.url(
             for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: false
         ) else { return }
-        let bundleId = Bundle.main.bundleIdentifier ?? "com.soduto.Soduto"
         let dir = cachesRoot
-            .appendingPathComponent(bundleId, isDirectory: true)
+            .appendingPathComponent(AppDefaultsStore.mainBundleId, isDirectory: true)
             .appendingPathComponent("sms-attachments", isDirectory: true)
         guard FileManager.default.fileExists(atPath: dir.path) else { return }
         do {
@@ -575,10 +574,9 @@ public class SMSService: NSObject, IncomingService, ObservableObject, DownloadTa
         guard let cachesRoot = try? FileManager.default.url(
             for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true
         ) else { return nil }
-        let bundleId = Bundle.main.bundleIdentifier ?? "com.soduto.Soduto"
         let safeDeviceId = StableHashing.shortSha256(deviceId, length: 32)
         let url = cachesRoot
-            .appendingPathComponent(bundleId, isDirectory: true)
+            .appendingPathComponent(AppDefaultsStore.mainBundleId, isDirectory: true)
             .appendingPathComponent("sms-attachments", isDirectory: true)
             .appendingPathComponent(safeDeviceId, isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

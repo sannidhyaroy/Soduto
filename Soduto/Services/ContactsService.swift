@@ -314,10 +314,9 @@ public class ContactsService: IncomingService, ObservableObject {
             appropriateFor: nil,
             create: true
         ) else { return nil }
-        let bundleId = Bundle.main.bundleIdentifier ?? "com.soduto.Soduto"
         let safeDeviceId = sanitizeDeviceIdComponent(deviceId)
         let url = appSupport
-            .appendingPathComponent(bundleId, isDirectory: true)
+            .appendingPathComponent(AppDefaultsStore.mainBundleId, isDirectory: true)
             .appendingPathComponent(Self.cacheRootName, isDirectory: true)
             .appendingPathComponent(safeDeviceId, isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
