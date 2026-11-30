@@ -304,15 +304,24 @@ public class RunCommandService: BidirectionalService {
             let stderr = String(data: stderrData, encoding: .utf8) ?? ""
             dataLock.unlock()
             Self.logOutcome(of: commandData, exitCode: task.terminationStatus, stdout: stdout, stderr: stderr)
+            // A failing command is otherwise silent unless someone is watching the log
+            guard task.terminationStatus != 0 else { return }
+            let name = commandData.name
+            let exitCode = task.terminationStatus
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { HUDToast.show("'\(name)' failed (exit \(exitCode))", style: .error) }
+            }
         }
         
         do {
             try task.run()
+            MainActor.assumeIsolated { HUDToast.show("Running '\(commandData.name)' from \(device.name)", style: .info) }
         } catch {
             task.terminationHandler = nil
             stdoutPipe.fileHandleForReading.readabilityHandler = nil
             stderrPipe.fileHandleForReading.readabilityHandler = nil
             Logger.services.error("Error launching command '\(commandData.name, privacy: .public)': \(error, privacy: .public)")
+            MainActor.assumeIsolated { HUDToast.show("Couldn't run '\(commandData.name)'", style: .error) }
         }
     }
     
