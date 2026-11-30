@@ -313,20 +313,29 @@ public class RunCommandService: BidirectionalService {
         let stderr = String(data: stderrData, encoding: .utf8) ?? ""
         dataLock.unlock()
         
+        // Output can contain anything the command printed, so Release builds log only its size
+        func logOutput(_ stream: String, _ text: String, asError: Bool) {
+            guard !text.isEmpty else { return }
+            #if DEBUG
+                let message = "\(stream): \(text)"
+            #else
+                let message = "\(stream): \(text.utf8.count) bytes"
+            #endif
+            if asError {
+                Logger.services.error("\(message, privacy: .public)")
+            } else {
+                Logger.services.debug("\(message, privacy: .public)")
+            }
+        }
+        
         let exitCode = task.terminationStatus
         if exitCode == 0 {
             Logger.services.info("Command '\(commandData.name, privacy: .public)' completed (exit 0)")
-            if !stdout.isEmpty {
-                Logger.services.debug("stdout: \(stdout, privacy: .public)")
-            }
+            logOutput("stdout", stdout, asError: false)
         } else {
             Logger.services.error("Command '\(commandData.name, privacy: .public)' failed (exit \(exitCode, privacy: .public))")
-            if !stderr.isEmpty {
-                Logger.services.error("stderr: \(stderr, privacy: .public)")
-            }
-            if !stdout.isEmpty {
-                Logger.services.debug("stdout: \(stdout, privacy: .public)")
-            }
+            logOutput("stderr", stderr, asError: true)
+            logOutput("stdout", stdout, asError: false)
         }
     }
     

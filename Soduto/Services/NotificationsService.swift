@@ -1450,20 +1450,26 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
         }
         
         Logger.services.debug("Sync [verification] for \(device.name, privacy: .public): removing \(confirmedStaleIds.count, privacy: .public) confirmed-stale notifications")
-        let deliveredByIdentifier = Dictionary(uniqueKeysWithValues: (await un.deliveredNotifications()).map { ($0.request.identifier, $0.request.content) })
+        #if DEBUG
+            let deliveredByIdentifier = Dictionary(uniqueKeysWithValues: (await un.deliveredNotifications()).map { ($0.request.identifier, $0.request.content) })
+        #endif
         
         for staleId in confirmedStaleIds {
             let remotePacketId = packetNotificationId(from: staleId, for: device)
-            if let content = deliveredByIdentifier[staleId] {
-                let bodyPreview = String(content.body.prefix(180))
-                Logger.services.debug(
-                    "Removing confirmed-stale notification for \(device.name, privacy: .public): localId=\(staleId, privacy: .public), remoteId=\(remotePacketId, privacy: .public), title=\(content.title, privacy: .public), subtitle=\(content.subtitle, privacy: .public), bodyPreview=\(bodyPreview, privacy: .public)"
-                )
-            } else {
-                Logger.services.debug(
-                    "Removing confirmed-stale notification for \(device.name, privacy: .public): localId=\(staleId, privacy: .public), remoteId=\(remotePacketId, privacy: .public), deliveredMetadata=missing"
-                )
-            }
+            #if DEBUG
+                if let content = deliveredByIdentifier[staleId] {
+                    let bodyPreview = String(content.body.prefix(180))
+                    Logger.services.debug(
+                        "Removing confirmed-stale notification for \(device.name, privacy: .public): localId=\(staleId, privacy: .public), remoteId=\(remotePacketId, privacy: .public), title=\(content.title, privacy: .public), subtitle=\(content.subtitle, privacy: .public), bodyPreview=\(bodyPreview, privacy: .public)"
+                    )
+                } else {
+                    Logger.services.debug(
+                        "Removing confirmed-stale notification for \(device.name, privacy: .public): localId=\(staleId, privacy: .public), remoteId=\(remotePacketId, privacy: .public), deliveredMetadata=missing"
+                    )
+                }
+            #else
+                Logger.services.debug("Removing confirmed-stale notification for \(device.name, privacy: .public): localId=\(staleId, privacy: .public), remoteId=\(remotePacketId, privacy: .public)")
+            #endif
             /// NOTE: KDE Connect does NOT send download Task payload on subsequent requests, hence we'll take a conservative approach and keep our icon caches
             await hideNotification(for: staleId, from: device)
         }
