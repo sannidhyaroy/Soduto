@@ -41,6 +41,17 @@
 ---
 ## Installation
 
+> [!IMPORTANT]
+> Soduto requires **macOS 14 Sonoma or later**.
+
+<details><summary>On macOS 11 Big Sur to 13 Ventura? 😲</summary>
+<p>
+
+Soduto `v3.1.x` Nightly is the last release line that runs on macOS 11–13, and it only receives fixes for major security issues. New features and other fixes land in `v4.0.0` and later. Download Soduto [`v3.1.1`](https://github.com/sannidhyaroy/Soduto/releases/tag/v3.1.1-nightly) Nightly instead of the latest release.
+
+</p>
+</details>
+
 To install builds of Soduto from this repository, head to the [Releases Page](https://github.com/sannidhyaroy/soduto/releases/latest) and download the [`.dmg`](https://github.com/sannidhyaroy/Soduto/releases/latest/download/Soduto.Nightly.dmg) file. As an optional step, you may head over to the [Verifying Downloads](#verifying-downloads) section if you wish to verify its integrity and cryptographic signature. Open it and you might get a pop-up window containing the license. Tap agree if you've read it and wish to continue. Then drag `Soduto.app` onto the Applications Folder. When running for the first time, you might get a prompt saying that macOS can't run apps from an unidentified developer. Pick any one of the following options to continue:
 - Go to `System Preferences → Privacy & Security` and find `Soduto` was blocked message, then tap `Open Anyway` and follow the on-screen instructions.
 - Remove the quarantine flag from the downloaded [`.dmg`](https://github.com/sannidhyaroy/Soduto/releases/latest/download/Soduto.Nightly.dmg) file before opening it: 
