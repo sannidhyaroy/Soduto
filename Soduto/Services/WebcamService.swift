@@ -102,6 +102,9 @@ public class WebcamService: IncomingService {
     // MARK: UDP  (POSIX socket — NWListener+UDP hits NECP EEXIST in the sandbox)
     
     private var udpSocket: Int32 = -1
+    private var streamSender: in_addr_t?
+    private var loggedForeignSender = false
+    private var receiveBuffer = [UInt8](repeating: 0, count: 65536)
     private var udpSource: DispatchSourceRead?
     
     // MARK: Frame reassembly
@@ -406,10 +409,27 @@ public class WebcamService: IncomingService {
     
     private func readUDPDatagram() {
         guard udpSocket >= 0 else { return }
-        var buf = [UInt8](repeating: 0, count: 65536)
-        let n = recv(udpSocket, &buf, buf.count, 0)
+        var sender = sockaddr_in()
+        var senderLength = socklen_t(MemoryLayout<sockaddr_in>.size)
+        // Read the capacity first: passing `&receiveBuffer` and reading its count in one call would overlap two accesses to the property
+        let capacity = receiveBuffer.count
+        let n = withUnsafeMutablePointer(to: &sender) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                recvfrom(udpSocket, &receiveBuffer, capacity, 0, $0, &senderLength)
+            }
+        }
         guard n > 0 else { return }
-        handleDatagram(Data(buf[..<n]))
+        // The port is new for each stream and only sent to the phone over TLS, so the first datagram comes from the phone and pins the sender
+        let senderAddress = sender.sin_addr.s_addr
+        if let streamSender, streamSender != senderAddress {
+            if !loggedForeignSender {
+                loggedForeignSender = true
+                Logger.services.notice("WebcamService: dropping datagrams from \(String(cString: inet_ntoa(sender.sin_addr)), privacy: .public), which isn't the stream's sender")
+            }
+            return
+        }
+        streamSender = senderAddress
+        handleDatagram(Data(receiveBuffer[..<n]))
     }
     
     
@@ -426,6 +446,8 @@ public class WebcamService: IncomingService {
     }
     
     private static let headerSize = 18
+    /// Largest frame accepted, since the size in each header is untrusted.
+    private static let maxFrameSize: UInt32 = 8 * 1024 * 1024
     
     private func parseHeader(_ data: Data) -> FrameHeader? {
         guard data.count >= Self.headerSize else { return nil }
@@ -454,6 +476,8 @@ public class WebcamService: IncomingService {
         let isKeyframe: Bool
         var data:       Data
         var received:   Int = 0
+        /// Offsets already inserted, so a repeated fragment can't count twice toward completion.
+        private var receivedOffsets = Set<UInt32>()
         
         init(totalSize: UInt32, ptsMs: UInt32, isKeyframe: Bool) {
             self.totalSize  = totalSize
@@ -466,7 +490,7 @@ public class WebcamService: IncomingService {
         func insert(payload: Data, at offset: UInt32, isLast: Bool) -> Bool {
             let start = Int(offset)
             let end   = start + payload.count
-            guard end <= data.count else { return false }
+            guard end <= data.count, receivedOffsets.insert(offset).inserted else { return false }
             data.replaceSubrange(start..<end, with: payload)
             received += payload.count
             return isLast && received == Int(totalSize)
@@ -499,6 +523,11 @@ public class WebcamService: IncomingService {
     ) {
         if hdr.fragmentOffset == 0 {
             // First fragment — start a new buffer
+            // The size comes from the packet, so bound it before allocating (an encoded 1080p keyframe is well under 1 MiB)
+            guard hdr.frameTotalSize > 0, hdr.frameTotalSize <= Self.maxFrameSize else {
+                Logger.services.notice("WebcamService: dropping frame with implausible size \(hdr.frameTotalSize, privacy: .public)")
+                return
+            }
             currentKey = hdr.sequenceNumber
             reassembly[hdr.sequenceNumber] = ReassemblyBuffer(totalSize: hdr.frameTotalSize, ptsMs: hdr.ptsMs, isKeyframe: hdr.isKeyframe)
             // Evict stale incomplete buffers to prevent unbounded growth
@@ -857,6 +886,8 @@ public class WebcamService: IncomingService {
         udpSource?.cancel()   // cancel handler calls Darwin.close(sock)
         udpSource = nil
         udpSocket = -1
+        streamSender = nil
+        loggedForeignSender = false
         
         videoReassembly.removeAll()
         audioReassembly.removeAll()
