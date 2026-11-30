@@ -27,12 +27,21 @@ extension NSPasteboard.PasteboardType {
 }
 
 extension NSPasteboard {
+    /// Replaces the contents with `string` as one item, tagged with `markers` and with this app as its `org.nspasteboard.source`.
+    func copy(_ string: String, markers: [NSPasteboard.PasteboardType] = []) {
+        let item = NSPasteboardItem()
+        item.setString(string, forType: .string)
+        item.setString(AppDefaultsStore.mainBundleId, forType: .source)
+        for marker in markers {
+            item.setData(Data(), forType: marker)
+        }
+        clearContents()
+        writeObjects([item])
+    }
+    
     /// Copies `string` for use on this Mac only, such as a one-time password that came from the phone.
     /// Marked concealed so clipboard managers skip it, and local-only, which clipboard sync ignores by default.
     func copyLocally(_ string: String) {
-        declareTypes([.string, .concealed, .localOnly], owner: nil)
-        setString(string, forType: .string)
-        setData(Data(), forType: .concealed)
-        setData(Data(), forType: .localOnly)
+        copy(string, markers: [.concealed, .localOnly])
     }
 }

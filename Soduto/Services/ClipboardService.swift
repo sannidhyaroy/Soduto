@@ -189,8 +189,7 @@ public class ClipboardService: BidirectionalService {
     ///   our receive time, preventing the peer from seeing a "newer" timestamp on every reconnect.
     private func applyExternalClipboard(_ content: String, from device: Device, timestamp: Date = Date()) {
         self.lastExternalChangeDevice = device
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.writeObjects([content as NSString])
+        NSPasteboard.general.copy(content)
         self.lastExternalChangeCount = NSPasteboard.general.changeCount
         self.lastLocalChangeTimestamp = timestamp
     }

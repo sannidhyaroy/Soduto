@@ -491,8 +491,7 @@ private struct LinkifiedTextView: NSViewRepresentable {
             alert.addButton(withTitle: "Copy Link")
             Self.present(alert, in: window) { response in
                 guard response == .alertSecondButtonReturn else { return }
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                NSPasteboard.general.copy(url.absoluteString)
             }
         }
         
@@ -648,9 +647,7 @@ private final class AutoSizingTextView: NSTextView {
     
     @objc private func copyNumberFromContextMenu(_ sender: NSMenuItem) {
         guard let number = sender.representedObject as? String else { return }
-        let pb = NSPasteboard.general
-        pb.clearContents()
-        pb.setString(number, forType: .string)
+        NSPasteboard.general.copy(number)
     }
     
     /// Returns the bare phone number string if `event` lands on a `tel:` link, else `nil`.
