@@ -268,8 +268,8 @@ public class RunCommandService: BidirectionalService {
         // Drain the pipes asynchronously. Without an active reader, the
         // process would block forever once the pipe buffer fills (~64KB) on
         // verbose commands like `brew update`. readabilityHandler fires on a
-        // private background queue, so draining proceeds even while the
-        // caller is blocked in waitUntilExit()
+        // private background queue, so draining proceeds while the command
+        // runs; the termination handler below collects what was read
         var stdoutData = Data()
         var stderrData = Data()
         let dataLock = NSLock()
@@ -295,24 +295,29 @@ public class RunCommandService: BidirectionalService {
             dataLock.unlock()
         }
         
+        // Runs on a background thread once the command exits, so a slow command never blocks the app or its packet handling
+        task.terminationHandler = { task in
+            stdoutPipe.fileHandleForReading.readabilityHandler = nil
+            stderrPipe.fileHandleForReading.readabilityHandler = nil
+            dataLock.lock()
+            let stdout = String(data: stdoutData, encoding: .utf8) ?? ""
+            let stderr = String(data: stderrData, encoding: .utf8) ?? ""
+            dataLock.unlock()
+            Self.logOutcome(of: commandData, exitCode: task.terminationStatus, stdout: stdout, stderr: stderr)
+        }
+        
         do {
             try task.run()
-            task.waitUntilExit()
         } catch {
+            task.terminationHandler = nil
             stdoutPipe.fileHandleForReading.readabilityHandler = nil
             stderrPipe.fileHandleForReading.readabilityHandler = nil
             Logger.services.error("Error launching command '\(commandData.name, privacy: .public)': \(error, privacy: .public)")
-            return
         }
-        
-        stdoutPipe.fileHandleForReading.readabilityHandler = nil
-        stderrPipe.fileHandleForReading.readabilityHandler = nil
-        
-        dataLock.lock()
-        let stdout = String(data: stdoutData, encoding: .utf8) ?? ""
-        let stderr = String(data: stderrData, encoding: .utf8) ?? ""
-        dataLock.unlock()
-        
+    }
+    
+    /// Logs how a command ended, with its output.
+    private static func logOutcome(of commandData: Command, exitCode: Int32, stdout: String, stderr: String) {
         // Output can contain anything the command printed, so Release builds log only its size
         func logOutput(_ stream: String, _ text: String, asError: Bool) {
             guard !text.isEmpty else { return }
@@ -328,7 +333,6 @@ public class RunCommandService: BidirectionalService {
             }
         }
         
-        let exitCode = task.terminationStatus
         if exitCode == 0 {
             Logger.services.info("Command '\(commandData.name, privacy: .public)' completed (exit 0)")
             logOutput("stdout", stdout, asError: false)
