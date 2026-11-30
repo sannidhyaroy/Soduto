@@ -115,6 +115,38 @@ public class ClipboardService: BidirectionalService {
     }
     
     
+    // MARK: Sync exclusions
+    
+    static let defaultIgnoredMarkers: [NSPasteboard.PasteboardType] = [.localOnly]
+    
+    var ignoredMarkers: [NSPasteboard.PasteboardType] {
+        get {
+            userDefaults.stringArray(forKey: AppDefaultsStore.Preferences.Services.Clipboard.ignoredMarkersKey)?
+                .map { NSPasteboard.PasteboardType($0) } ?? Self.defaultIgnoredMarkers
+        }
+        set {
+            userDefaults.set(newValue.map(\.rawValue), forKey: AppDefaultsStore.Preferences.Services.Clipboard.ignoredMarkersKey)
+        }
+    }
+    
+    /// Adds or removes one marker, starting from the current list so the defaults are kept; what a Preferences toggle should call.
+    /// For example, `setIgnoring(.concealed, true)` stops password-manager items from syncing.
+    func setIgnoring(_ marker: NSPasteboard.PasteboardType, _ ignored: Bool) {
+        var markers = ignoredMarkers
+        markers.removeAll { $0 == marker }
+        if ignored { markers.append(marker) }
+        ignoredMarkers = markers
+    }
+    
+    private func isExcludedFromSync(_ pasteboard: NSPasteboard) -> Bool {
+        let types = Set(pasteboard.types ?? [])
+        if ignoredMarkers.contains(where: types.contains) { return true }
+        let ignoredSourceApps = userDefaults.stringArray(forKey: AppDefaultsStore.Preferences.Services.Clipboard.ignoredSourceAppsKey) ?? []
+        if !ignoredSourceApps.isEmpty, let source = pasteboard.string(forType: .source), ignoredSourceApps.contains(source) { return true }
+        return false
+    }
+    
+    
     // MARK: Private methods
     
     private func startMonitoring() {
@@ -131,6 +163,10 @@ public class ClipboardService: BidirectionalService {
     
     private func checkPasteboard() {
         guard NSPasteboard.general.changeCount != self.lastChangeCount else { return }
+        if isExcludedFromSync(NSPasteboard.general) {
+            self.lastChangeCount = NSPasteboard.general.changeCount
+            return
+        }
         guard let items = NSPasteboard.general.readObjects(forClasses: [ NSString.self ], options: nil) else { return }
         guard items.count > 0 else { return }
         guard let content = items[0] as? String else { return }

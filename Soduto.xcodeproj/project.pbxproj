@@ -26,6 +26,7 @@
 		02EC48B51F229CCE00C9370F /* Configuration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02EC48B41F229CCE00C9370F /* Configuration.swift */; };
 		02EC48B71F229CEE00C9370F /* ServiceConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02EC48B61F229CEE00C9370F /* ServiceConfiguration.swift */; };
 		3105288B2F49274400488ED4 /* MDNSDiscoveryProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105288A2F49274400488ED4 /* MDNSDiscoveryProvider.swift */; };
+		3109978D30BD3EF400EA9CBA /* NSPasteboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3109978C30BD3EEE00EA9CBA /* NSPasteboard.swift */; };
 		3116837A2FB9269A00B1AEF8 /* UpdateManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 311683792FB9269A00B1AEF8 /* UpdateManager.swift */; };
 		3116837C2FB92CEC00B1AEF8 /* SMSWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3116837B2FB92CEC00B1AEF8 /* SMSWindowController.swift */; };
 		3116837E2FB92D0500B1AEF8 /* SMSDataModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3116837D2FB92D0500B1AEF8 /* SMSDataModel.swift */; };
@@ -304,6 +305,7 @@
 		02EC48B61F229CEE00C9370F /* ServiceConfiguration.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ServiceConfiguration.swift; sourceTree = "<group>"; };
 		3101548430092D0D002E4BB2 /* Soduto.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = Soduto.png; sourceTree = "<group>"; };
 		3105288A2F49274400488ED4 /* MDNSDiscoveryProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MDNSDiscoveryProvider.swift; sourceTree = "<group>"; };
+		3109978C30BD3EEE00EA9CBA /* NSPasteboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NSPasteboard.swift; sourceTree = "<group>"; };
 		311683792FB9269A00B1AEF8 /* UpdateManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateManager.swift; sourceTree = "<group>"; };
 		3116837B2FB92CEC00B1AEF8 /* SMSWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMSWindowController.swift; sourceTree = "<group>"; };
 		3116837D2FB92D0500B1AEF8 /* SMSDataModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMSDataModel.swift; sourceTree = "<group>"; };
@@ -922,6 +924,7 @@
 				3152C3F22F353AFA005152CB /* Logger+Categories.swift */,
 				8468BDFF1DEB7F97003B9925 /* NetworkUtils.swift */,
 				31965FFE2FDF29B9003A3B77 /* NotificationThreadPolicy.swift */,
+				3109978C30BD3EEE00EA9CBA /* NSPasteboard.swift */,
 				31AB4B5B2F59761400FE3DD4 /* OTPExtractor.swift */,
 				84FFDA1F1E1D8D0D0069AC9A /* SimplePing.h */,
 				84FFDA291E1D8D370069AC9A /* SimplePing.m */,
@@ -1270,6 +1273,7 @@
 				31332A332F6CCE190085A93A /* PlayerRowView.swift in Sources */,
 				02EC48B51F229CCE00C9370F /* Configuration.swift in Sources */,
 				3116837A2FB9269A00B1AEF8 /* UpdateManager.swift in Sources */,
+				3109978D30BD3EF400EA9CBA /* NSPasteboard.swift in Sources */,
 				840FC2F91DEF6AF400AC4824 /* ClipboardService.swift in Sources */,
 				849962131D572B1F002B893A /* Logging.m in Sources */,
 				843107731E3D32A300AE96AB /* SendMessageWindowController.swift in Sources */,

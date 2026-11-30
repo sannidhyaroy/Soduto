@@ -523,9 +523,7 @@ enum OTPExtractor {
               let otp = extractOTP(from: body) else { return nil }
         
         if autoCopy {
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            pasteboard.setString(otp, forType: .string)
+            NSPasteboard.general.copyLocally(otp)
             
             let sender = title.flatMap { $0.isEmpty ? nil : $0 } ?? "unknown sender"
             #if DEBUG

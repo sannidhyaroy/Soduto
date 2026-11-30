@@ -110,6 +110,8 @@ enum AppDefaultsStore {
             
             enum Clipboard: ServiceToggle {
                 static let base = "\(Services.base).clipboard"
+                static let ignoredMarkersKey = "\(base).ignoredMarkers"
+                static let ignoredSourceAppsKey = "\(base).ignoredSourceApps"
             }
             
             enum Contacts: ServiceIncomingToggle {

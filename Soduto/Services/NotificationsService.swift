@@ -638,8 +638,7 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
         // device has disconnected since the notification was delivered.
         if response.actionIdentifier == UserNotificationManager.ActionIdentifier.copyOtp.rawValue {
             if let otp = userInfo[UserNotificationManager.Property.otpCode.rawValue] as? String {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(otp, forType: .string)
+                NSPasteboard.general.copyLocally(otp)
                 MainActor.assumeIsolated { HUDToast.show("OTP Copied") }
             }
             return
