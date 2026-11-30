@@ -130,7 +130,7 @@ Soduto implements the following KDE Connect plugin features (compatible with any
 - [x] Receive: Use remote device as presentation remote for macOS
 
 #### Contacts
-- [x] Receive: Synchronize contacts between macOS and remote devices
+- [x] Receive: Mirror the remote device's contacts (one-way and read-only; macOS Contacts is never modified)
 
 #### Digitizer
 - [x] Receive: Use remote device as pressure-sensitive drawing tablets
