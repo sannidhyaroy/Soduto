@@ -85,6 +85,7 @@ public class RunCommandService: BidirectionalService {
     
     private var devices: [Device] = []
     private var remoteCommands: [Device.Id: [String: [String: String]]] = [:]
+    private var runningCommandIds = Set<String>()
     
     
     // MARK: ServiceBase
@@ -253,6 +254,12 @@ public class RunCommandService: BidirectionalService {
             Logger.services.notice("Refusing to execute disabled command: \(commandData.name, privacy: .public)")
             return
         }
+        // A request for a command that's still running is skipped, so two copies never run at once, whichever device asks
+        guard !runningCommandIds.contains(commandData.uuid) else {
+            Logger.services.notice("Command '\(commandData.name, privacy: .public)' is already running, ignoring the request from \(device.name, privacy: .public)")
+            MainActor.assumeIsolated { HUDToast.show("'\(commandData.name)' is already running", style: .warning) }
+            return
+        }
         
         Logger.services.debug("Executing command: \(commandData.name, privacy: .public)")
         
@@ -296,7 +303,7 @@ public class RunCommandService: BidirectionalService {
         }
         
         // Runs on a background thread once the command exits, so a slow command never blocks the app or its packet handling
-        task.terminationHandler = { task in
+        task.terminationHandler = { [weak self] task in
             stdoutPipe.fileHandleForReading.readabilityHandler = nil
             stderrPipe.fileHandleForReading.readabilityHandler = nil
             dataLock.lock()
@@ -304,17 +311,19 @@ public class RunCommandService: BidirectionalService {
             let stderr = String(data: stderrData, encoding: .utf8) ?? ""
             dataLock.unlock()
             Self.logOutcome(of: commandData, exitCode: task.terminationStatus, stdout: stdout, stderr: stderr)
-            // A failing command is otherwise silent unless someone is watching the log
-            guard task.terminationStatus != 0 else { return }
+            let commandId = commandData.uuid
             let name = commandData.name
             let exitCode = task.terminationStatus
             DispatchQueue.main.async {
+                self?.runningCommandIds.remove(commandId)
+                guard exitCode != 0 else { return }
                 MainActor.assumeIsolated { HUDToast.show("'\(name)' failed (exit \(exitCode))", style: .error) }
             }
         }
         
         do {
             try task.run()
+            runningCommandIds.insert(commandData.uuid)
             MainActor.assumeIsolated { HUDToast.show("Running '\(commandData.name)' from \(device.name)", style: .info) }
         } catch {
             task.terminationHandler = nil
