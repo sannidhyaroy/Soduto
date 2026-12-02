@@ -592,6 +592,8 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
                 catch let error {
                     Logger.services.error("Failed to process downloaded icon for \(info.notificationId, privacy: .public): \(error, privacy: .public)")
                 }
+            } else {
+                try? FileManager.default.removeItem(at: info.partFileURL)
             }
             await self.showNotification(for: info.dataPacket, from: info.device)
         }
