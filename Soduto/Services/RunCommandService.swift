@@ -86,6 +86,7 @@ public class RunCommandService: BidirectionalService {
     private var devices: [Device] = []
     private var remoteCommands: [Device.Id: [String: [String: String]]] = [:]
     private var runningCommandIds = Set<String>()
+    private static let finishedToastThreshold: TimeInterval = 3
     
     
     // MARK: ServiceBase
@@ -302,6 +303,8 @@ public class RunCommandService: BidirectionalService {
             dataLock.unlock()
         }
         
+        let startedAt = Date()
+        
         // Runs on a background thread once the command exits, so a slow command never blocks the app or its packet handling
         task.terminationHandler = { [weak self] task in
             stdoutPipe.fileHandleForReading.readabilityHandler = nil
@@ -314,10 +317,14 @@ public class RunCommandService: BidirectionalService {
             let commandId = commandData.uuid
             let name = commandData.name
             let exitCode = task.terminationStatus
+            let duration = Date().timeIntervalSince(startedAt)
             DispatchQueue.main.async {
                 self?.runningCommandIds.remove(commandId)
-                guard exitCode != 0 else { return }
-                MainActor.assumeIsolated { HUDToast.show("'\(name)' failed (exit \(exitCode))", style: .error) }
+                if exitCode != 0 {
+                    MainActor.assumeIsolated { HUDToast.show("'\(name)' failed (exit \(exitCode))", style: .error) }
+                } else if duration >= Self.finishedToastThreshold {
+                    MainActor.assumeIsolated { HUDToast.show("'\(name)' finished", style: .success) }
+                }
             }
         }
         
