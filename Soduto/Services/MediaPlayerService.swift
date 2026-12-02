@@ -1124,7 +1124,9 @@ extension MediaPlayerService {
     private func getCacheDirectory() -> URL {
         // Use a proper cache directory like GSConnect
         let cacheDirectory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
-        return cacheDirectory.appendingPathComponent("com.soduto.mpris", isDirectory: true)
+        return cacheDirectory
+            .appendingPathComponent(AppDefaultsStore.mainBundleId, isDirectory: true)
+            .appendingPathComponent("mpris", isDirectory: true)
     }
     
     private func streamForTempDownload() -> (TempDownloadStream, URL)? {
