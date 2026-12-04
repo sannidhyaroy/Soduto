@@ -150,6 +150,10 @@ extension DataPacket {
         case tcpPort = "tcpPort"
         case targetDeviceId = "targetDeviceId"
         case targetProtocolVersion = "targetProtocolVersion"
+        case clientName = "clientName"
+        case clientVersion = "clientVersion"
+        case platformName = "platformName"
+        case platformVersion = "platformVersion"
     }
     
     public enum IdentityError: Error {
@@ -173,6 +177,13 @@ extension DataPacket {
     
     // MARK: Public static methods
     
+    /// Whether `deviceId` has the format KDE Connect requires: 32 to 38 characters of `a-z`, `A-Z`, `0-9`, `_` and `-`.
+    /// Same rule as `DeviceInfo.isValidDeviceId` in KDE Connect desktop and Android, which reject identities that don't match it.
+    /// Device IDs name folders on disk, such as the contacts cache, so this also keeps them from being `..` or containing `/`.
+    public static func isValidDeviceId(_ deviceId: String) -> Bool {
+        return deviceId.range(of: "^[a-zA-Z0-9_-]{32,38}$", options: .regularExpression) != nil
+    }
+    
     public static func identityPacket(config: HostConfiguration) -> DataPacket {
         return identityPacket(additionalProperties: nil, config: config)
     }
@@ -180,14 +191,39 @@ extension DataPacket {
     public static func identityPacket(additionalProperties:DataPacket.Body?, config: HostConfiguration) -> DataPacket {
         assert(!config.incomingCapabilities.isEmpty || !config.outgoingCapabilities.isEmpty, "Empty capabilities for identity packet, probably something is wrong")
         
+        let osVersion = ProcessInfo.processInfo.operatingSystemVersion
+        let platformVersion = "\(osVersion.majorVersion).\(osVersion.minorVersion).\(osVersion.patchVersion)"
+        #if os(macOS)
+            let platformName = "macOS"
+        #elseif os(iOS)
+            let platformName = "iOS"
+        #elseif os(tvOS)
+            let platformName = "tvOS"
+        #elseif os(watchOS)
+            let platformName = "watchOS"
+        #elseif os(Linux)
+            let platformName = "Linux"
+        #elseif os(Windows)
+            let platformName = "Windows"
+        #else
+            let platformName = "Unknown"
+        #endif
         var body: Body = [
             IdentityProperty.deviceId.rawValue: config.hostDeviceId as AnyObject,
             IdentityProperty.deviceName.rawValue: config.hostDeviceName as AnyObject,
             IdentityProperty.deviceType.rawValue: config.hostDeviceType.rawValue as AnyObject,
             IdentityProperty.protocolVersion.rawValue: NSNumber(value: DataPacket.protocolVersion),
             IdentityProperty.outgoingCapabilities.rawValue: Array(config.outgoingCapabilities) as AnyObject,
-            IdentityProperty.incomingCapabilities.rawValue: Array(config.incomingCapabilities) as AnyObject
+            IdentityProperty.incomingCapabilities.rawValue: Array(config.incomingCapabilities) as AnyObject,
+            IdentityProperty.platformName.rawValue: platformName as AnyObject,
+            IdentityProperty.platformVersion.rawValue: platformVersion as AnyObject
         ]
+        if let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String {
+            body[IdentityProperty.clientName.rawValue] = name as AnyObject
+        }
+        if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+            body[IdentityProperty.clientVersion.rawValue] = version as AnyObject
+        }
         if let properties = additionalProperties {
             for (key, value) in properties {
                 body[key] = value
@@ -202,7 +238,8 @@ extension DataPacket {
     
     public func getDeviceId() throws -> String {
         try self.validateIdentityType()
-        guard let deviceId = body[IdentityProperty.deviceId.rawValue] as? String else { throw IdentityError.invalidDeviceId }
+        guard let deviceId = body[IdentityProperty.deviceId.rawValue] as? String,
+              DataPacket.isValidDeviceId(deviceId) else { throw IdentityError.invalidDeviceId }
         return deviceId
     }
     
@@ -240,6 +277,22 @@ extension DataPacket {
         try self.validateIdentityType()
         guard let capabilities = body[IdentityProperty.outgoingCapabilities.rawValue] as? [String] else { throw IdentityError.invalidOutgoingCapabilities }
         return Set(capabilities)
+    }
+    
+    public func getClientName() -> String? {
+        return body[IdentityProperty.clientName.rawValue] as? String
+    }
+    
+    public func getClientVersion() -> String? {
+        return body[IdentityProperty.clientVersion.rawValue] as? String
+    }
+    
+    public func getPlatformName() -> String? {
+        return body[IdentityProperty.platformName.rawValue] as? String
+    }
+    
+    public func getPlatformVersion() -> String? {
+        return body[IdentityProperty.platformVersion.rawValue] as? String
     }
     
     public func validateIdentityType() throws {

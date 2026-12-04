@@ -1,12 +1,12 @@
 <div align="center">
-  <img src="Soduto/Assets.xcassets/AppIcon.appiconset/1024.png" alt="Soduto Logo" width="200"/>
+  <img src="Soduto/App Icons/Soduto.png" alt="Soduto Logo" width="200"/>
   <h1 style="font-weight: 700; font-size: 4em; margin: 0; padding-top: 0;">Soduto</h1>
   <div style="margin-bottom: 1em">
-  <a href="https://github.com/sannidhyaroy/soduto/blob/nightly/LICENSE"><img src="https://img.shields.io/github/license/sannidhyaroy/soduto.svg?color=B0BB88&style=flat-square" alt="GNU Licensed"></a>
-  <a href="https://github.com/sannidhyaroy/soduto/issues"><img alt="GitHub issues" src="https://img.shields.io/github/issues/sannidhyaroy/soduto?color=B0BB88&style=flat-square"></a>
-  <a href="https://github.com/sannidhyaroy/soduto/commits/nightly"><img src="https://img.shields.io/github/last-commit/sannidhyaroy/soduto/nightly?color=B0BB88&style=flat-square" alt="Last Commit"></a>
-  <a href="https://github.com/sannidhyaroy/soduto/releases/latest"><img alt="GitHub Release Date" src="https://img.shields.io/github/release-date/sannidhyaroy/soduto?color=B0BB88&style=flat-square"></a>
-  <a href="https://github.com/sannidhyaroy/soduto/releases"><img alt="GitHub Release Downloads" src="https://img.shields.io/github/downloads/sannidhyaroy/soduto/total?color=B0BB88&style=flat-square"></a>
+  <a href="https://github.com/sannidhyaroy/soduto/blob/nightly/LICENSE"><img alt="GPL Licensed" src="https://img.shields.io/github/license/sannidhyaroy/soduto?style=flat-square&logo=spdx&logoColor=white&color=B0BB88"></a>
+  <a href="https://github.com/sannidhyaroy/soduto/commits/nightly"><img alt="GitHub last commit" src="https://img.shields.io/github/last-commit/sannidhyaroy/soduto?style=flat-square&logo=sourcetree&logoColor=white&color=B0BB88"></a>
+  <a href="https://github.com/sannidhyaroy/soduto/releases/latest"><img alt="GitHub Release Date" src="https://img.shields.io/github/release-date/sannidhyaroy/soduto?style=flat-square&logo=docsdotrs&logoColor=white&color=B0BB88"></a>
+  <a href="https://github.com/sannidhyaroy/soduto/releases"><img alt="GitHub Release Downloads" src="https://img.shields.io/github/downloads/sannidhyaroy/soduto/total?style=flat-square&logo=icloud&logoColor=white&color=B0BB88"></a>
+  <a href="https://discord.gg/CEWxVVNHAe"><img alt="Soduto Labs Discord Server" src="https://img.shields.io/discord/1475760167197868123?style=flat-square&logo=discord&logoColor=white&label=Soduto%20Labs&color=B0BB88"></a>
   </div>
   <p>
   Soduto is a KDE Connect compatible application for macOS. It allows better integration between your phones, desktops and tablets. For more information take a look at <a href="https://www.soduto.com">soduto.com</a>
@@ -16,7 +16,10 @@
 ---
 ## **Navigation**
 - [Installation](#installation)
-- [Features](#features)
+- [Roadmap](#roadmap)
+  - [Protocol Coverage](#protocol-coverage)
+  - [Quality of Life](#quality-of-life)
+  - [Beyond the Protocol](#beyond-the-protocol)
 - [Building](#building)
 - [Debugging](#debugging)
 - [Verifying Downloads](#verifying-downloads)
@@ -39,6 +42,17 @@
 ---
 ## Installation
 
+> [!IMPORTANT]
+> Soduto requires **macOS 14 Sonoma or later**.
+
+<details><summary>On macOS 11 Big Sur to 13 Ventura? 😲</summary>
+<p>
+
+Soduto `v3.1.x` Nightly is the last release line that runs on macOS 11–13, and it only receives fixes for major security issues. New features and other fixes land in `v4.0.0` and later. Download Soduto [`v3.1.1`](https://github.com/sannidhyaroy/Soduto/releases/tag/v3.1.1-nightly) Nightly instead of the latest release.
+
+</p>
+</details>
+
 To install builds of Soduto from this repository, head to the [Releases Page](https://github.com/sannidhyaroy/soduto/releases/latest) and download the [`.dmg`](https://github.com/sannidhyaroy/Soduto/releases/latest/download/Soduto.Nightly.dmg) file. As an optional step, you may head over to the [Verifying Downloads](#verifying-downloads) section if you wish to verify its integrity and cryptographic signature. Open it and you might get a pop-up window containing the license. Tap agree if you've read it and wish to continue. Then drag `Soduto.app` onto the Applications Folder. When running for the first time, you might get a prompt saying that macOS can't run apps from an unidentified developer. Pick any one of the following options to continue:
 - Go to `System Preferences → Privacy & Security` and find `Soduto` was blocked message, then tap `Open Anyway` and follow the on-screen instructions.
 - Remove the quarantine flag from the downloaded [`.dmg`](https://github.com/sannidhyaroy/Soduto/releases/latest/download/Soduto.Nightly.dmg) file before opening it: 
@@ -52,69 +66,92 @@ The official build of Soduto can be downloaded from [soduto.com](https://www.sod
 Please note that currently there's no brew cask for Soduto builds of this repository and the only source is the [Releases Page](https://github.com/sannidhyaroy/soduto/releases/latest) of this repository. Installation is a one-time process, and future upgrades are handled in-app using [Sparkle](https://sparkle-project.org/).
 
 ---
-## Features
+## Roadmap
+
+### Protocol Coverage
 
 Soduto implements the following KDE Connect plugin features (compatible with any KDE Connect device):
 
-### Notifications
-- [x] Receive — Mirror remote device notifications on macOS (with automatic OTP copying)
-- [ ] Send — Send macOS notifications to remote devices
+#### Notifications
+- [x] Receive: Mirror remote device notifications on macOS
+- [ ] Send: Send macOS notifications to remote devices
 
-### Clipboard
-- [x] Receive — Receive clipboard content from remote devices
-- [x] Send — Send macOS clipboard content to remote devices
+#### Clipboard
+- [x] Receive: Receive clipboard content from remote devices
+- [x] Send: Send macOS clipboard content to remote devices
 
-### File Sharing
-- [x] Receive — Receive shared files, links, and text from remote devices (files are saved in the Downloads folder)
-- [x] Send — Share files, links, and text to remote devices via Share extension, drag and drop to menu bar, or `Send Files` option
-- [x] Browse storage — Access remote device filesystem via SFTP
+#### File Sharing
+- [x] Receive: Receive shared files, links, and text from remote devices (files are saved in the Downloads folder)
+- [x] Send: Share files, links, and text to remote devices via Share extension, drag and drop to menu bar, or `Send Files` option
+- [x] Browse storage: Access remote device filesystem via SFTP
 
-### Battery Status
-- [x] Receive — View remote device battery level and charging status
-- [x] Send — Send macOS battery status to remote devices
+#### Battery Status
+- [x] Receive: View remote device battery level and charging status
+- [x] Send: Send macOS battery status to remote devices
 
-### Media Control (MPRIS)
-- [x] Receive — Control remote device music/video playback from macOS Control Center and Now Playing Module (experimental)
-- [ ] Send — Control macOS music/video playback from remote devices
+#### Media Control (MPRIS)
+- [x] Receive: Control remote device music/video playback from Dashboard or macOS Now Playing Module
+- [x] Send: Control macOS music/video playback from remote devices (experimental due to Apple's Private API)
 
-### Telephony
-- [x] Receive — View incoming call and SMS notifications from remote devices
+#### System Volume
+- [x] Receive: View and Control audio streams on remote device from Mac
+- [x] Send: View and Control audio streams on Mac from remote device
 
-### SMS Window
-- [ ] Receive — View SMS of remote devices
-- [x] Send — Send SMS from macOS
+#### Telephony
+- [x] Receive: View incoming call and SMS notifications from remote devices
 
-### Remote Input
-- [x] Receive — Use remote device as keyboard and touchpad for macOS
-- [x] Send — Use macOS to control remote device input (experimental)
+#### SMS Window
+- [x] Receive: View SMS of remote devices
+- [x] Send: Send SMS from macOS
 
-### Ping
-- [x] Receive — Receive ping messages from remote devices
-- [x] Send — Send ping messages to remote devices
+#### Remote Input
+- [x] Receive: Use remote device as keyboard and touchpad for macOS
+- [x] Send: Use macOS to control remote device input (experimental)
 
-### Run Commands
-- [x] Receive — Execute macOS commands from remote devices
-- [ ] Send — Execute predefined commands on remote devices
+#### Ping
+- [x] Receive: Receive ping messages from remote devices
+- [x] Send: Send ping messages to remote devices
 
-### Find My Device
-- [x] Receive — Make macOS play an alarm sound to locate it
-- [x] Send — Make remote device play an alarm sound to locate it
+#### Run Commands
+- [x] Receive: Execute macOS commands from remote devices
+- [x] Send: Execute predefined commands on remote devices
 
-### Connectivity Report
-- [x] Receive — Monitor remote device network connectivity status
+#### Find My Device
+- [x] Receive: Make macOS play an alarm sound to locate it
+- [x] Send: Make remote device play an alarm sound to locate it
 
-### Presentation Remote
-- [x] Receive — Use remote device as presentation remote for macOS
-- [ ] Send — Use macOS as presentation remote for remote device
+#### Lock
+- [x] Receive: View remote device lock status, and lock/unlock this Mac remotely (unlock won't succeed if the remote device is Android or macOS, since neither OS exposes an unlock API)
+- [x] Send: Report macOS lock status to remote devices, and lock/unlock the remote device (same unlock caveat applies)
 
-### Contacts
-- [x] Receive — Synchronize contacts between macOS and remote devices
+#### Connectivity Report
+- [x] Receive: Monitor remote device network connectivity status
 
-### System Integration
-- [ ] Screensaver Inhibit — Prevent macOS screensaver when device is connected
-- [ ] Call Pause — Automatically pause macOS media during device calls
+#### Presentation Remote
+- [x] Receive: Use remote device as presentation remote for macOS
 
-For the complete list of KDE Connect features and documentation, visit the [official KDE Connect Wiki](https://userbase.kde.org/KDEConnect).
+#### Contacts
+- [x] Receive: Mirror the remote device's contacts (one-way and read-only; macOS Contacts is never modified)
+
+#### Digitizer
+- [x] Receive: Use remote device as pressure-sensitive drawing tablets
+
+### Quality of Life
+
+- [x] Call Pause: Automatically pause macOS media during device calls
+- [x] Soduto Share: Share files, links, and text to remote devices straight from the native macOS Share Sheet in any app
+- [x] OTP Extraction: One-tap copy action on every notification's extracted OTP, plus automatic clipboard copy for live notifications (skipped during the initial sync catch-up)
+- [ ] Shortcuts App Integration: Expose Soduto actions as native Shortcuts app intents for custom automations
+- [ ] CLI Tool: A companion command-line tool for scripting and headless device actions
+- [ ] Proximity Media: Automatically pause Mac media when you step away from your desk with your phone still on the same network, and resume when you're back
+- [ ] Proximity Lock: Automatically lock your Mac when you step away from your desk with your phone still on the same network
+- [ ] Lock on Disconnect: Lock your Mac automatically if your phone fully disconnects from the network (opt-in, with a warning that it can trigger even while you're still at your desk, e.g. if you turn off your phone's WiFi on purpose)
+- [ ] Native Menubar Widgets: Desktop widgets for at-a-glance device status
+- [ ] Shake to Send: Copy a file (or share it via the Share Extension or menu bar drag) on the Mac, then shake the target phone within a few seconds to send it there instantly, an alternative to picking a device from a list
+
+### Beyond the Protocol (both devices require Soduto sibling clients)
+
+- [ ] Webcam (experimental): Stream live video from a remote device's camera to macOS and use it as webcam
 
 ---
 ## Building
@@ -133,11 +170,31 @@ For the complete list of KDE Connect features and documentation, visit the [offi
 
   </details>
 
-- Open project `Soduto.xcodeproj` with Xcode (select the Soduto Project menu in Xcode Project Navigator).
-  - Swift Package dependencies (`swift-certificates`, `SwiftNIO`, `NIOSSL`, `NIOSSH`, `Citadel`, `Sparkle`, etc.) will resolve automatically on first build.
-- Select `Soduto` as Target. Go to `Signing & Capabilities` and under the `Signing` section, ensure your appropriate `Team` is selected.
-- Make sure you have the same `App Group key` for `Soduto Share` and also verify that the same `Team` is selected for each target.
-- Build target `Soduto`
+> [!NOTE]
+> Make sure you are signed in to Xcode with your Apple ID first (`Xcode → Settings → Apple Accounts`). This works for both free and paid Apple Developer accounts.
+
+- Set up your local build configuration:
+
+  - Create the local build configuration file from the template:
+
+    ```bash
+    cp -v LocalConfig.xcconfig.example LocalConfig.xcconfig
+    ```
+
+  - Open `LocalConfig.xcconfig` and fill in your `DEVELOPMENT_TEAM`. This is your Apple Developer Team ID, a 10-character alphanumeric string tied to your Apple ID. You can find it by running:
+
+    ```bash
+    security find-certificate -c "Apple Development" -p | openssl x509 -noout -subject | grep -o 'OU=[A-Z0-9]*' | sed 's/OU=//'
+    ```
+
+- Open the `.xcodeproj` in Xcode.
+
+  - Swift Package dependencies (`swift-certificates`, `SwiftNIO`, `NIOSSL`, `NIOSSH`, `Citadel`, `Sparkle`, etc.) resolve automatically on first build.
+
+- Build target `Soduto` (`Cmd+B`).
+
+> [!IMPORTANT]
+> **Do not** set the Team in Signing & Capabilities, that would write your Team ID into `project.pbxproj`, dirtying the project file with personal development team identifiers. The `LocalConfig.xcconfig` approach keeps `project.pbxproj` clean for everyone.
 
 ---
 ## Debugging
@@ -277,13 +334,13 @@ You can use the fingerprint above to manually verify that you have obtained the 
 ## Limitations
 
 #### Clipboard Sync (Android 10+)
-Google introduced privacy restrictions on Android 10 and higher that prevent apps from accessing clipboard data unless the app is the default input method editor (IME) or is currently in focus. This affects seamless clipboard sync between KDE Connect and Soduto. Your clipboard will automatically sync to your other devices when you copy something on your mac, however you will have to manually tap on `Send Clipboard` in the KDE Connect app every time you want to sync your Android's clipboard to your mac.
+Google introduced privacy restrictions on Android 10 and higher that prevent apps from accessing clipboard data unless the app is the default input method editor (IME) or is currently in focus. This affects seamless clipboard sync between KDE Connect and Soduto. Your clipboard will automatically sync to your other devices when you copy something on your mac, however you will have to manually tap on `Send Clipboard` in the KDE Connect app every time you want to sync your Android's clipboard to your mac ([see the workaround](#clipboard-sync-android-10-1)).
 
 #### Storage Access (Android 11+)
-On Android 11 and higher, you may not be able to add the root location of your Internal Storage or your Download folder to KDE Connect's `Filesystem expose` locations due to Google's privacy changes.
+On Android 11 and higher, you may not be able to add the root location of your Internal Storage or your Download folder to KDE Connect's `Filesystem expose` locations due to Google's privacy changes ([see the workaround](#storage-access-android-11-1)).
 
 #### Sensitive Notification Content (Android 15+)
-On Android 15 and higher, the system hides sensitive notification content (such as passwords, OTPs, and other sensitive information) from applications by default. This means Soduto will display "Sensitive notification content hidden" instead of the actual content. This restriction also affects automatic OTP copying in Soduto. KDE Connect will not receive sensitive notifications unless you explicitly grant the `RECEIVE_SENSITIVE_NOTIFICATIONS` permission (see workarounds below).
+On Android 15 and higher, the system hides sensitive notification content (such as passwords, OTPs, and other sensitive information) from applications by default. This means Soduto will display "Sensitive notification content hidden" instead of the actual content. This restriction also affects automatic OTP copying in Soduto. KDE Connect will not receive sensitive notifications unless you explicitly grant the `RECEIVE_SENSITIVE_NOTIFICATIONS` permission ([see the workaround](#sensitive-notification-content-android-15-1)).
 
 ---
 ## Workarounds
@@ -297,16 +354,16 @@ If you have `Riru` or `Zygisk`, you can bypass the clipboard restriction on Andr
 #### Sensitive Notification Content (Android 15+)
 The recommended approach is to grant KDE Connect the `RECEIVE_SENSITIVE_NOTIFICATIONS` permission using ADB (Android Debug Bridge). This will allow sensitive notifications to be delivered normally and enable automatic OTP copying.
 
-- **Set up ADB** — Follow the [official Android ADB setup guide](https://developer.android.com/tools/adb).
+- **Set up ADB**: Follow the [official Android ADB setup guide](https://developer.android.com/tools/adb).
 
-- **Connect your device** — Connect your phone via USB or wireless ADB.
+- **Connect your device**: Connect your phone via USB or wireless ADB.
 
-- **Grant the permission** — Run this command:
+- **Grant the permission**: Run the following command
   ```bash
   adb shell cmd appops set --user 0 org.kde.kdeconnect_tp RECEIVE_SENSITIVE_NOTIFICATIONS allow
   ```
 
-- **If permission monitoring error occurs** — If you see this error, follow these steps:
+- **If permission monitoring error occurs**: If you see this error, follow these steps:
   ```
   java.lang.SecurityException: uid 2000 does not have android.permission.MANAGE_APP_OPS_MODES
   ```
@@ -314,7 +371,7 @@ The recommended approach is to grant KDE Connect the `RECEIVE_SENSITIVE_NOTIFICA
    - Reboot your phone
    - Run the ADB command again
 
-- **Reboot** — Reboot your phone for the changes to take effect.
+- **Reboot**: Reboot your phone for the changes to take effect.
 
 After completing these steps, sensitive notifications (including OTPs) will be delivered to Soduto, and automatic OTP copying will work as expected.
 
@@ -405,6 +462,9 @@ For comprehensive information about KDE Connect features, limitations, configura
 
 ---
 ## Get in touch
+
+For real-time chat, testing nightly builds, and shaping where Soduto goes, join [Soduto Labs](https://discord.gg/CEWxVVNHAe).
+
 To ask a question, offer suggestions or share an idea, please use the [discussions tab](https://github.com/sannidhyaroy/soduto/discussions) of this repository.
 
 If you spot any bugs or vulnerabilities, please [create an issue](https://github.com/sannidhyaroy/soduto/issues/). It's always a good idea to make sure there aren't any similar issues open, before creating a new one!
