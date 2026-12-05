@@ -705,8 +705,10 @@ public class MPRISService: Service, DownloadTaskDelegate, ObservableObject {
     
     private func copyFileFromCache(url fileURL: URL, playerIdentity: String) throws -> URL {
         let temporaryDirectory = NSTemporaryDirectory()
-        let fileName = "\(playerIdentity)-\(UUID().uuidString).png"
-        let finalURL = URL(fileURLWithPath: fileName, relativeTo: URL(fileURLWithPath: temporaryDirectory, isDirectory: true))
+        // The player name comes from the phone, so a "/" in it would leave the temporary directory
+        let safePlayerName = playerIdentity.replacingOccurrences(of: "/", with: "-")
+        let fileName = "\(safePlayerName)-\(UUID().uuidString).png"
+        let finalURL = URL(fileURLWithPath: temporaryDirectory, isDirectory: true).appendingPathComponent(fileName, isDirectory: false)
         try FileManager.default.copyItem(at: fileURL, to: finalURL)
         return finalURL
     }

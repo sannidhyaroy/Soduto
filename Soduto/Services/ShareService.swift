@@ -133,15 +133,11 @@ public class ShareService: NSObject, Service, DownloadTaskDelegate, ConnectionDe
                 let directory = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
                 let fileName = try dataPacket.getFilename() ?? "\(UUID().uuidString).txt"
                 
-                // Sanitize filename by extracting only the last path component to prevent path traversal attacks
-                let sanitizedFileName = URL(fileURLWithPath: "").appendingPathComponent(fileName, isDirectory: false).lastPathComponent
-                let fullURL = directory.appendingPathComponent(sanitizedFileName, isDirectory: false)
-                
-                // Verify the resolved path is still within the temp directory
-                guard fullURL.path.hasPrefix(directory.path) else {
+                guard let sanitizedFileName = URL.sanitizedFileName(fileName) else {
                     Logger.services.error("Rejected text file with suspicious filename: \(fileName, privacy: .public)")
                     return false
                 }
+                let fullURL = directory.appendingPathComponent(sanitizedFileName, isDirectory: false)
                 
                 try text.write(to: fullURL, atomically: true, encoding: .utf8)
                 NSWorkspace.shared.open(fullURL)

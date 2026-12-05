@@ -384,6 +384,11 @@ class SftpFileSystem: NSObject, FileSystem, NMSSHSessionDelegate {
         
         for file in files {
             guard let filename = file.filename else { assertionFailure("File name expected to be non-nil."); continue }
+            guard filename != "." && filename != ".." else { continue }
+            guard !filename.contains("/") else {
+                Logger.filesystem.error("Skipping listed item with a \"/\" in its name: \(filename, privacy: .public)")
+                continue
+            }
             let fileSrcUrl = srcUrl.appendingPathComponent(filename, isDirectory: file.isDirectory)
             let fileDestUrl = destUrl.appendingPathComponent(filename, isDirectory: file.isDirectory)
             try download(from: fileSrcUrl, to: fileDestUrl, progress: progress)
