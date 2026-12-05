@@ -9,7 +9,7 @@
   <a href="https://discord.gg/CEWxVVNHAe"><img alt="Soduto Labs Discord Server" src="https://img.shields.io/discord/1475760167197868123?style=flat-square&logo=discord&logoColor=white&label=Soduto%20Labs&color=B0BB88"></a>
   </div>
   <p>
-  Soduto is a KDE Connect compatible application for macOS. It allows better integration between your phones, desktops and tablets. For more information take a look at <a href="https://www.soduto.com">soduto.com</a>
+  Soduto is a KDE Connect compatible application for macOS. It allows better integration between your phones, desktops, laptops and tablets.
   </p>
 </div>
 
@@ -60,7 +60,7 @@ To install builds of Soduto from this repository, head to the [Releases Page](ht
   ```
 - On macOS (14) Sonoma and earlier, you can press and hold `control` and click on the app icon. While still holding `Control`, select `Open`.
 
-The official build of Soduto can be downloaded from [soduto.com](https://www.soduto.com) or from [Soduto's official repository](https://github.com/soduto/Soduto). You may find support for the official build in [Soduto's official repository](https://github.com/soduto/Soduto), so only post issues [here](https://github.com/sannidhyaroy/Soduto/issues) related to the builds of this repository.
+Soduto is developed, released and supported here. Please report issues on [this repository](https://github.com/sannidhyaroy/Soduto/issues).
 
 Please note that currently there's no brew cask for Soduto builds of this repository and the only source is the [Releases Page](https://github.com/sannidhyaroy/soduto/releases/latest) of this repository. Installation is a one-time process, and future upgrades are handled in-app using [Sparkle](https://sparkle-project.org/).
 
@@ -473,11 +473,11 @@ If you spot any bugs or vulnerabilities, please [create an issue](https://github
 
 ### Is this the official version of Soduto?
 
-No, this is not the official version of Soduto. Head over to their [official site](https://www.soduto.com) or [GitHub Repo](https://github.com/soduto/soduto) for the official version.
+No, it's a hard fork. Soduto was created by Giedrius Stanevičius, and [the original project](https://github.com/soduto/Soduto) is no longer under development. Its README now points here as an actively developed fork. This repository is where this version of Soduto is developed, released and supported.
 
 ### Why another version of Soduto?
 
-The development for the official version seems to have been inactive for a very long time. Thus, a lot of Soduto's features were broken on recent versions of macOS. This is why, I have tried to replace some deprecated code in my repo.
+Over time, features of the original broke on newer versions of macOS. This fork started in 2022 to keep Soduto working, replacing deprecated code, and it has kept growing since: a modern networking stack, KDE Connect protocol v8, and many new features.
 
 ### Is this app safe? Why does macOS show a warning when opening Soduto for the first time?
 
