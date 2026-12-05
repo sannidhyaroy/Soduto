@@ -10,10 +10,33 @@ import Foundation
 
 public extension URL {
     
+    /// Errors from turning an untrusted filename into a path.
+    enum FileNameError: Error {
+        /// The filename names no file once reduced to its last path component, such as "", ".", ".." or "/".
+        case unsafe(String)
+    }
+    
+    /// Reduces an untrusted filename, such as one sent by another device, to a single path component.
+    /// Everything up to the last "/" is dropped, which turns "../../x" into "x", so a file can't land outside the folder it's saved in.
+    /// ":" (shown as "/" in Finder) and "\" become "_", and surrounding whitespace is trimmed.
+    /// Returns nil when what's left still doesn't name a file, such as "", ".", ".." or "/".
+    static func sanitizedFileName(_ fileName: String) -> String? {
+        let name = (fileName as NSString).lastPathComponent
+            .replacingOccurrences(of: ":", with: "_")
+            .replacingOccurrences(of: "\\", with: "_")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != ".", name != "..", !name.contains("/") else { return nil }
+        return name
+    }
+    
+    /// Builds the destination in the Downloads folder for a file received from another device.
+    /// Throws `FileNameError.unsafe` when `fileName` can't be reduced to a safe name.
     init(forDownloadedFile fileName: String) throws {
-        let fileUrl = URL(fileURLWithPath: "").appendingPathComponent(fileName, isDirectory: false)
-        let dirUrl = try FileManager.default.url(for: .downloadsDirectory, in: .userDomainMask, appropriateFor: fileUrl, create: true)
-        self.init(fileURLWithPath: fileUrl.relativeString, relativeTo: dirUrl)
+        guard let safeName = URL.sanitizedFileName(fileName) else {
+            throw FileNameError.unsafe(fileName)
+        }
+        let dirUrl = try FileManager.default.url(for: .downloadsDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        self = dirUrl.appendingPathComponent(safeName, isDirectory: false)
     }
     
     func alternativeForDuplicate() -> URL {

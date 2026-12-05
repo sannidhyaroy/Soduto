@@ -459,8 +459,10 @@ public class ShareService: NSObject, Service, DownloadTaskDelegate, ConnectionDe
         do {
             if let fileName = fileName {
                 let url = try URL(forDownloadedFile: fileName)
-                self.downloadFile(downloadTask: task, fileName: fileName, destUrl: url)
-                self.showDownloadStartNotification(fileName: fileName, downloadTask: task)
+                // The sanitized name, so the `.part` file, the final rename and notifications all agree
+                let safeName = url.lastPathComponent
+                self.downloadFile(downloadTask: task, fileName: safeName, destUrl: url)
+                self.showDownloadStartNotification(fileName: safeName, downloadTask: task)
             }
             else {
                 //                askFileLocation()
