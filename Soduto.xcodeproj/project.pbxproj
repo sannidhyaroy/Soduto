@@ -1982,8 +1982,8 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/sparkle-project/Sparkle";
 			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 2.8.1;
+				kind = upToNextMinorVersion;
+				minimumVersion = 2.9.6;
 			};
 		};
 		31DB2F0D2F3CEE8D00654096 /* XCRemoteSwiftPackageReference "swift-nio-ssl" */ = {
