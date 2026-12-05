@@ -198,12 +198,13 @@ public class Connection: NSObject, GCDAsyncSocketDelegate, PairingHandlerDelegat
         assert(self.state == .Initializing, "Connection initialization already finished")
         assert(self.identity != nil, "Connection identity must be set before finishing initialization")
         
-        if !self.waitingToSecure {
-            self.state = .Open
+        guard self.waitingToSecure else {
+            Logger.network.error("finishInitialization called before TLS was started for \(self, privacy: .public), closing connection")
+            self.close()
+            return
         }
-        else {
-            self.shouldFinishIntializationWhenSecured = true
-        }
+        
+        self.shouldFinishIntializationWhenSecured = true
         
         self.observeNotifications()
     }
