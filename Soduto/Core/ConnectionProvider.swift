@@ -304,10 +304,12 @@ public class ConnectionProvider: NSObject, ConnectionDelegate {
         do {
             guard let identity = connection.identity else { throw ConnectionProviderError.IdentityAbsent }
             let protocolVersion = try identity.getProtocolVersion()
-            if protocolVersion >= ConnectionProvider.minVersionWithSSLSupport {
-                // Outgoing connection: we initiated TCP, we secure as TLS server
-                connection.secureServer()
+            guard protocolVersion >= ConnectionProvider.minVersionWithSSLSupport else {
+                Logger.network.error("Refusing connection: peer protocol version \(protocolVersion) predates TLS support")
+                connection.close()
+                return
             }
+            connection.secureServer()
             connection.finishInitialization()
         }
         catch {
@@ -356,9 +358,12 @@ public class ConnectionProvider: NSObject, ConnectionDelegate {
             // Start TLS immediately - we are the TCP acceptor, so we become TLS client
             // Our identity packet will be sent AFTER TLS is established (in handleTLSEstablished)
             let protocolVersion = try packet.getProtocolVersion()
-            if protocolVersion >= ConnectionProvider.minVersionWithSSLSupport {
-                connection.secureClient()
+            guard protocolVersion >= ConnectionProvider.minVersionWithSSLSupport else {
+                Logger.network.error("Refusing connection: peer protocol version \(protocolVersion) predates TLS support")
+                connection.close()
+                return
             }
+            connection.secureClient()
             connection.finishInitialization()
         }
         catch {

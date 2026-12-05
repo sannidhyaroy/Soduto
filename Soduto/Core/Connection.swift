@@ -315,14 +315,15 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
             return
         }
         
-        if !self.waitingToSecure {
-            self.state = .Open
-            Logger.network.debug("Connection \(self, privacy: .public) is now Open (no TLS wait)")
-        } else {
-            self.shouldFinishInitializationWhenSecured = true
-            Logger.network.debug("Connection \(self, privacy: .public) waiting for TLS handshake to complete")
+        guard self.waitingToSecure else {
+            Logger.network.error("finishInitialization called before TLS was started for \(self, privacy: .public), closing connection")
+            self.close()
+            return
         }
-        
+
+        self.shouldFinishInitializationWhenSecured = true
+        Logger.network.debug("Connection \(self, privacy: .public) waiting for TLS handshake to complete")
+
         self.observeNotifications()
     }
     
@@ -951,16 +952,19 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
         // Note: We do NOT send unsolicited pair packets - TLS certificate validation is sufficient
         // to confirm pairing. Sending pair:true can confuse remote devices and cause them to unpair.
         if let trustHandler = self.trustHandler, self.pairingHandler?.pairingStatus == .Paired {
-            if let deviceId = try? self.identity?.getDeviceId(),
-               let savedCertificate = self.config.deviceConfig(for: deviceId).certificate {
-                let validator = PostHandshakeValidator(expectedCertificate: savedCertificate)
-                if !validator.validate(peerCertificates: trustHandler.peerCertificates) {
-                    Logger.network.error("Post-handshake certificate validation failed - closing connection")
-                    self.close()
-                    return
-                }
-                Logger.network.debug("Post-handshake certificate validation succeeded for paired device")
+            guard let deviceId = try? self.identity?.getDeviceId(),
+                  let savedCertificate = self.config.deviceConfig(for: deviceId).certificate else {
+                Logger.network.error("Paired device has no saved certificate to verify against - closing connection")
+                self.close()
+                return
             }
+            let validator = PostHandshakeValidator(expectedCertificate: savedCertificate)
+            if !validator.validate(peerCertificates: trustHandler.peerCertificates) {
+                Logger.network.error("Post-handshake certificate validation failed - closing connection")
+                self.close()
+                return
+            }
+            Logger.network.debug("Post-handshake certificate validation succeeded for paired device")
         }
         
         if self.shouldFinishInitializationWhenSecured {
