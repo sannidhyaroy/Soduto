@@ -27,7 +27,7 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Copyright © 2017 Giedrius Stanevičius. All rights reserved.</string>
+	<string>Copyright © 2016–2022 Giedrius Stanevičius · © 2022–2026 Sannidhya Roy and contributors.</string>
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
