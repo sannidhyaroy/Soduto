@@ -265,10 +265,12 @@ public class ConnectionProvider: NSObject, GCDAsyncSocketDelegate, GCDAsyncUdpSo
         do {
             guard let identity = connection.identity else { throw ConnectionProviderError.IdentityAbsent }
             let protocolVersion = try identity.getProtocolVersion()
-            if protocolVersion >= ConnectionProvider.minVersionWithSSLSupport {
-                // Beware that securing as server while connection initiated by self
-                connection.secureServer()
+            guard protocolVersion >= ConnectionProvider.minVersionWithSSLSupport else {
+                Logger.network.error("Refusing connection: peer protocol version \(protocolVersion) predates TLS support")
+                connection.close()
+                return
             }
+            connection.secureServer()
             connection.finishInitialization()
         }
         catch {
@@ -284,10 +286,12 @@ public class ConnectionProvider: NSObject, GCDAsyncSocketDelegate, GCDAsyncUdpSo
         do {
             try connection.applyIdentity(packet: packet)
             let protocolVersion = try packet.getProtocolVersion()
-            if protocolVersion >= ConnectionProvider.minVersionWithSSLSupport {
-                // Beware that securing as client while connection initiated by the peer
-                connection.secureClient()
+            guard protocolVersion >= ConnectionProvider.minVersionWithSSLSupport else {
+                Logger.network.error("Refusing connection: peer protocol version \(protocolVersion) predates TLS support")
+                connection.close()
+                return
             }
+            connection.secureClient()
             connection.finishInitialization()
         }
         catch {
