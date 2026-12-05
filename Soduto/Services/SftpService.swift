@@ -71,7 +71,7 @@ public class SftpService: NSObject, Service, NSWindowDelegate {
         ]
     }
     
-    public func performAction(_ id: ServiceAction.Id, forDevice device: Device) {
+    public func performAction(_ id: ServiceAction.Id, forDevice device: Device, userInfo: [String: Any]?) {
         guard let actionId = ActionId(rawValue: id) else { return }
         
         switch actionId {
@@ -97,14 +97,19 @@ public class SftpService: NSObject, Service, NSWindowDelegate {
         }
     }
     
-    private func failedToActivateSftp(for device: Device) {
+    private func failedToActivateSftp(for device: Device, reason: String? = nil) {
         discardRequestTimer(for: device)
         hideLoadingMessage(for: device)
         
         let alert = NSAlert()
         alert.alertStyle = .informational
         alert.messageText = NSLocalizedString("Browse failed", comment: "")
-        alert.informativeText = NSString(format: NSLocalizedString("Failed to initialize browse session for %@.", comment: "") as NSString, device.name) as String
+        let summary = NSString(format: NSLocalizedString("Failed to initialize browse session for %@.", comment: "") as NSString, device.name) as String
+        if let reason, !reason.isEmpty {
+            alert.informativeText = summary + "\n\n" + reason
+        } else {
+            alert.informativeText = summary
+        }
         alert.runModal()
     }
     
@@ -121,17 +126,29 @@ public class SftpService: NSObject, Service, NSWindowDelegate {
         discardRequestTimer(for: device)
         
         do {
+            // Android replies with only an `errorMessage` when it can't serve files (missing filesystem permission, or no storage locations configured).
+            if let errorMessage = try dataPacket.getErrorMessage() {
+                Logger.services.notice("SFTP browse refused by \(device.name, privacy: .public): \(errorMessage, privacy: .public)")
+                failedToActivateSftp(for: device, reason: errorMessage)
+                return
+            }
+            
             let stop = try dataPacket.getStopFlag()
             if stop {
                 // SFTP service has stopped on device. Currently dont have anything to do in such situation.
                 // Maybe we should inform Browser about this?
             }
             else {
-                guard let ip = try dataPacket.getIp() else { return }
-                guard let port = try dataPacket.getPort() else { return }
-                guard let user = try dataPacket.getUser() else { return }
-                guard let password = try dataPacket.getPassword() else { return }
-                guard let path = try dataPacket.getPath() else { return }
+                // The request timer is already gone, so an incomplete reply must fail here or the loading window never closes.
+                guard let ip = try dataPacket.getIp(),
+                      let port = try dataPacket.getPort(),
+                      let user = try dataPacket.getUser(),
+                      let password = try dataPacket.getPassword(),
+                      let path = try dataPacket.getPath() else {
+                    Logger.services.error("SFTP reply from \(device.name, privacy: .public) is missing connection fields")
+                    failedToActivateSftp(for: device)
+                    return
+                }
                 
                 let urlComponents = NSURLComponents()
                 urlComponents.scheme = "sftp"
@@ -141,7 +158,11 @@ public class SftpService: NSObject, Service, NSWindowDelegate {
                 urlComponents.password = password
                 urlComponents.path = path
                 urlComponents.fragment = device.name
-                guard let url = urlComponents.url else { return }
+                guard let url = urlComponents.url else {
+                    Logger.services.error("SFTP reply from \(device.name, privacy: .public) produced an invalid URL")
+                    failedToActivateSftp(for: device)
+                    return
+                }
                 
                 succeededToActivateSftp(for: device, withEndPoint: url)
             }
@@ -230,6 +251,7 @@ fileprivate extension DataPacket {
         case invalidPassword
         case invalidPath
         case invalidStopFlag
+        case invalidErrorMessage
     }
     
     struct SftpProperty {
@@ -240,6 +262,7 @@ fileprivate extension DataPacket {
         static let path = "path"
         static let startBrowsing = "startBrowsing"
         static let stop = "stop"
+        static let errorMessage = "errorMessage"
     }
     
     
@@ -294,6 +317,13 @@ fileprivate extension DataPacket {
         guard body.keys.contains(SftpProperty.stop) else { return false }
         guard let value = body[SftpProperty.stop] as? NSNumber else { throw SftpError.invalidStopFlag }
         return value.boolValue
+    }
+    
+    func getErrorMessage() throws -> String? {
+        try self.validateSftpType()
+        guard body.keys.contains(SftpProperty.errorMessage) else { return nil }
+        guard let value = body[SftpProperty.errorMessage] as? String else { throw SftpError.invalidErrorMessage }
+        return value
     }
     
     func validateSftpType() throws {

@@ -176,8 +176,8 @@ public class MDNSDiscoveryProvider {
         
         let deviceId = name
         
-        // Skip self-discovery
-        guard deviceId != config.hostDeviceId else { return }
+        // Skip self-discovery, and names that can't be a valid device ID (the identity exchange would reject them anyway)
+        guard deviceId != config.hostDeviceId, DataPacket.isValidDeviceId(deviceId) else { return }
         
         // Try to get TCP port from TXT record, otherwise fall back to default KDE Connect port.
         var discoveredTcpPort = type(of: self).defaultTcpPort

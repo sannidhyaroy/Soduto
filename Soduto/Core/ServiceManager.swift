@@ -10,6 +10,15 @@ import Foundation
 
 public class ServiceManager: CapabilitiesDataSource {
     
+    // MARK: Properties
+    
+    private let userDefaults: UserDefaults
+    
+    public init(userDefaults: UserDefaults = .standard) {
+        self.userDefaults = userDefaults
+    }
+    
+    
     // MARK: Public properties
     
     /// Combined incoming capabilities of all services
@@ -53,8 +62,11 @@ public class ServiceManager: CapabilitiesDataSource {
         }
     }
     
-    /// Add a new service instance. This should be done on application start before any device connections are established
+    /// Add a new service instance. This should be done on application start before any device connections are established.
+    /// Immediately calls `configure(with:)` on the service so it has access to the shared `UserDefaults` before
+    /// any device connects and capability negotiation begins
     public func add(service: Service) {
+        service.configure(with: userDefaults)
         services.append(service)
     }
     
@@ -65,10 +77,17 @@ public class ServiceManager: CapabilitiesDataSource {
         }
     }
     
-    /// Cleanup services for provided device. This is done when device becomes unavailable or not unpaired
+    /// Cleanup services for provided device. This is done when device becomes unavailable or is no longer paired
     public func cleanup(for device: Device) {
         for service in self.services {
             service.cleanup(for: device)
+        }
+    }
+    
+    /// Forget data services delete anything stored for provided device. This is done when device is no longer paired, since its certificate is dropped
+    public func forgetData(for device: Device) {
+        for service in self.services {
+            service.forgetData(for: device)
         }
     }
 }
