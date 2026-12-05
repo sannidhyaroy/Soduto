@@ -52,7 +52,7 @@ struct MessageBubbleView: View {
         }
         .padding(.top, isContinuation ? 1 : 6)
         // Whole-row tap target: tapping anywhere alongside the bubble (in the spacer or the bubble's padding) toggles the timestamp
-        // Text-area taps are handled inside `AutoSizingTextView` at the AppKit layer because `NSTextView` captures those clicks before SwiftUI sees them; both paths converge on `toggleTimestamp()`
+        // Clicks on the message text don't toggle it: `NSTextView` keeps those for text selection and links, so they never reach SwiftUI
         .contentShape(Rectangle())
         .onTapGesture {
             toggleTimestamp()
@@ -123,7 +123,7 @@ struct MessageBubbleView: View {
     }
     
     /// Toggle the per-message timestamp with the standard fade animation.
-    /// Invoked from both AppKit (`AutoSizingTextView`'s mouseUp) and SwiftUI (`.onTapGesture` on padding).
+    /// Invoked by the row's `.onTapGesture`, so it fires for clicks beside the bubble or on its padding, not on the text.
     private func toggleTimestamp() {
         withAnimation(.easeInOut(duration: 0.18)) {
             showTimestamp.toggle()
