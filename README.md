@@ -48,7 +48,9 @@
 <details><summary>On macOS 11 Big Sur to 13 Ventura? 😲</summary>
 <p>
 
-Soduto `v3.1.x` Nightly is the last release line that runs on macOS 11–13, and it only receives fixes for major security issues. New features and other fixes land in `v4.0.0` and later. Download Soduto [`v3.1.1`](https://github.com/sannidhyaroy/Soduto/releases/tag/v3.1.1-nightly) Nightly instead of the latest release.
+Still rocking a vintage Mac? Love that. Soduto [`v3.1.1`](https://github.com/sannidhyaroy/Soduto/releases/tag/v3.1.1-nightly) Nightly runs on macOS 11–13, and it's the last release for them. No further updates are planned for it, because some of the open-source libraries it depends on are no longer maintained by their developers and macOS 11–13 no longer get security updates from Apple.
+
+Can your Mac run macOS 14? Upgrading is the safest move, and the latest Soduto comes with it. If not, grab [`v3.1.1`](https://github.com/sannidhyaroy/Soduto/releases/tag/v3.1.1-nightly) instead of the latest release.
 
 </p>
 </details>
