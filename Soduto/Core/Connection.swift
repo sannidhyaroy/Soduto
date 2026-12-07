@@ -245,10 +245,12 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
 
     /// Creates a connection over Bluetooth RFCOMM.
     ///
-    /// The caller (which owns the physical RFCOMM channel, added in a later
-    /// stage) must set `bluetoothSocketDelegate` and feed every chunk it reads
-    /// from the socket to `bluetoothSocketDidReceive(_:)`; this handles the
-    /// multiplexing protocol and KDE Connect packet framing on top of that.
+    /// The caller (which owns the physical RFCOMM channel) must, in order:
+    /// set `bluetoothSocketDelegate`, call `startBluetoothMultiplexer()`, then
+    /// feed every chunk it reads from the socket to
+    /// `bluetoothSocketDidReceive(_:)`. Starting the multiplexer before a
+    /// delegate is attached would silently drop its handshake bytes, the same
+    /// way `ConnectionMultiplexer` itself separates `init()` from `start()`.
     ///
     /// Unlike the TCP path, there's no UDP-broadcast step that hands us the
     /// peer's identity before we connect, and no TLS handshake to sequence
@@ -276,7 +278,10 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
         self.bluetoothMultiplexer = multiplexer
         self.bluetoothMultiplexerHandler = handler
         multiplexer.delegate = handler
-        multiplexer.start()
+        // Deliberately not started here: multiplexer.start() writes its
+        // handshake immediately through the delegate, which the caller
+        // hasn't attached yet (bluetoothSocketDelegate is set after this
+        // initializer returns). Call startBluetoothMultiplexer() once it is.
     }
 
     deinit {
@@ -1117,6 +1122,13 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
     }
 
     // MARK: Public - Bluetooth transport
+
+    /// Starts the Bluetooth multiplexing handshake. Call this only after
+    /// `bluetoothSocketDelegate` is set - see the Bluetooth initializer's
+    /// doc comment for why.
+    public func startBluetoothMultiplexer() {
+        self.bluetoothMultiplexer?.start()
+    }
 
     /// Feeds raw bytes read from the underlying RFCOMM socket into the
     /// multiplexing protocol. Called by the Bluetooth socket wrapper
