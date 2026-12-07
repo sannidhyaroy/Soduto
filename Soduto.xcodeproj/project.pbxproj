@@ -60,6 +60,8 @@
 		31366D382F412C6F0013911D /* STARTTLSHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31366D372F412C6F0013911D /* STARTTLSHandler.swift */; };
 		31366D3A2F412C7E0013911D /* TLSTrustHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31366D392F412C7E0013911D /* TLSTrustHandler.swift */; };
 		31366D3C2F412C8D0013911D /* ChannelOptions+Keepalive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31366D3B2F412C8D0013911D /* ChannelOptions+Keepalive.swift */; };
+		4421A24E650AC6F0BCA3918D /* BluetoothConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7151B226EE25BF105BEA7636 /* BluetoothConstants.swift */; };
+		DE5D59C9C1DE3D5DE0CE0B07 /* ConnectionMultiplexer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A85E01DA4CA41F4481F0A32 /* ConnectionMultiplexer.swift */; };
 		31366D3F2F4130750013911D /* NIOCore in Frameworks */ = {isa = PBXBuildFile; productRef = 31366D3E2F4130750013911D /* NIOCore */; };
 		31366D412F4130750013911D /* NIOPosix in Frameworks */ = {isa = PBXBuildFile; productRef = 31366D402F4130750013911D /* NIOPosix */; };
 		31366D432F4131470013911D /* NIOFoundationCompat in Frameworks */ = {isa = PBXBuildFile; productRef = 31366D422F4131470013911D /* NIOFoundationCompat */; };
@@ -171,6 +173,7 @@
 		8468BE001DEB7F97003B9925 /* NetworkUtils.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8468BDFF1DEB7F97003B9925 /* NetworkUtils.swift */; };
 		847E9D2B1DF5E2640042D3CE /* TelephonyService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 847E9D2A1DF5E2640042D3CE /* TelephonyService.swift */; };
 		847EF4C51DC9049D00360BBE /* SodutoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 847EF4C41DC9049D00360BBE /* SodutoTests.swift */; };
+		345C8951FDC8E3E75E9E5625 /* ConnectionMultiplexerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D65CBCAFE6E88DE34CB634F2 /* ConnectionMultiplexerTests.swift */; };
 		849237991DE06EBC00D95BBA /* ServiceAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = 849237981DE06EBC00D95BBA /* ServiceAction.swift */; };
 		8492379D1DE1C55900D95BBA /* DeviceMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8492379C1DE1C55900D95BBA /* DeviceMenu.swift */; };
 		8492379F1DE1C87600D95BBA /* ServiceActionMenuItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8492379E1DE1C87600D95BBA /* ServiceActionMenuItem.swift */; };
@@ -336,6 +339,8 @@
 		31366D372F412C6F0013911D /* STARTTLSHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = STARTTLSHandler.swift; sourceTree = "<group>"; };
 		31366D392F412C7E0013911D /* TLSTrustHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TLSTrustHandler.swift; sourceTree = "<group>"; };
 		31366D3B2F412C8D0013911D /* ChannelOptions+Keepalive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChannelOptions+Keepalive.swift"; sourceTree = "<group>"; };
+		7151B226EE25BF105BEA7636 /* BluetoothConstants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BluetoothConstants.swift; sourceTree = "<group>"; };
+		2A85E01DA4CA41F4481F0A32 /* ConnectionMultiplexer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionMultiplexer.swift; sourceTree = "<group>"; };
 		3152C3F22F353AFA005152CB /* Logger+Categories.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = "Logger+Categories.swift"; sourceTree = "<group>"; };
 		3152C3F42F353B1E005152CB /* Logger+Categories.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = "Logger+Categories.swift"; sourceTree = "<group>"; };
 		3152C3F72F368F7B005152CB /* Logger+Categories.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Logger+Categories.swift"; sourceTree = "<group>"; };
@@ -448,6 +453,7 @@
 		847E9D2A1DF5E2640042D3CE /* TelephonyService.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TelephonyService.swift; sourceTree = "<group>"; };
 		847EF4C21DC9049D00360BBE /* SodutoTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SodutoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		847EF4C41DC9049D00360BBE /* SodutoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SodutoTests.swift; sourceTree = "<group>"; };
+		D65CBCAFE6E88DE34CB634F2 /* ConnectionMultiplexerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionMultiplexerTests.swift; sourceTree = "<group>"; };
 		847EF4C61DC9049D00360BBE /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		849237981DE06EBC00D95BBA /* ServiceAction.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ServiceAction.swift; sourceTree = "<group>"; };
 		8492379C1DE1C55900D95BBA /* DeviceMenu.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = DeviceMenu.swift; sourceTree = "<group>"; };
@@ -642,6 +648,15 @@
 			path = Network;
 			sourceTree = "<group>";
 		};
+		5B7E6B17A7258A9DC7659775 /* Bluetooth */ = {
+			isa = PBXGroup;
+			children = (
+				7151B226EE25BF105BEA7636 /* BluetoothConstants.swift */,
+				2A85E01DA4CA41F4481F0A32 /* ConnectionMultiplexer.swift */,
+			);
+			path = Bluetooth;
+			sourceTree = "<group>";
+		};
 		31F3A150293B5EA300550088 /* Soduto Share */ = {
 			isa = PBXGroup;
 			children = (
@@ -806,6 +821,7 @@
 			isa = PBXGroup;
 			children = (
 				02EC48A91F2296C600C9370F /* Configuration */,
+				5B7E6B17A7258A9DC7659775 /* Bluetooth */,
 				31A4219C2F45B3E9003B97FC /* Network */,
 				8468BDFE1DEB7F5F003B9925 /* Utils */,
 				310154823008CF89002E4BB2 /* BroadcastIdentity.swift */,
@@ -943,6 +959,7 @@
 			isa = PBXGroup;
 			children = (
 				847EF4C41DC9049D00360BBE /* SodutoTests.swift */,
+				D65CBCAFE6E88DE34CB634F2 /* ConnectionMultiplexerTests.swift */,
 				847EF4C61DC9049D00360BBE /* Info.plist */,
 			);
 			path = SodutoTests;
@@ -1386,6 +1403,8 @@
 				31F8A60B2F4A642E00CA5A61 /* DeviceInfoView.swift in Sources */,
 				31F8A60C2F4A642E00CA5A61 /* DevicesListView.swift in Sources */,
 				317C4DF62F8A88AD00067638 /* SystemMediaController.swift in Sources */,
+				4421A24E650AC6F0BCA3918D /* BluetoothConstants.swift in Sources */,
+				DE5D59C9C1DE3D5DE0CE0B07 /* ConnectionMultiplexer.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1426,6 +1445,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				847EF4C51DC9049D00360BBE /* SodutoTests.swift in Sources */,
+				345C8951FDC8E3E75E9E5625 /* ConnectionMultiplexerTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
