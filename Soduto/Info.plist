@@ -32,6 +32,8 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>Soduto.StatusBarApplication</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Soduto uses Bluetooth to connect to your other devices when they aren't on the same network.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>Soduto needs access to your contacts to let you send SMS messages to contacts on your Mac.</string>
 	<key>SUEnableInstallerLauncherService</key>
