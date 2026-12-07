@@ -154,6 +154,11 @@ extension DataPacket {
         case clientVersion = "clientVersion"
         case platformName = "platformName"
         case platformVersion = "platformVersion"
+        /// PEM-encoded certificate, embedded directly in the identity packet.
+        /// Only used over Bluetooth, which has no TLS handshake to carry trust
+        /// instead - matches kdeconnect-kde's Bluetooth backend. Absent on TCP,
+        /// where the TLS session itself supplies the peer certificate.
+        case certificate = "certificate"
     }
     
     public enum IdentityError: Error {
@@ -310,7 +315,13 @@ extension DataPacket {
     public func getPlatformVersion() -> String? {
         return body[IdentityProperty.platformVersion.rawValue] as? String
     }
-    
+
+    /// The PEM-encoded certificate embedded directly in the identity packet.
+    /// Only present over Bluetooth, which has no TLS handshake to carry trust instead.
+    public func getCertificatePEM() -> String? {
+        return body[IdentityProperty.certificate.rawValue] as? String
+    }
+
     public func validateIdentityType() throws {
         guard type == DataPacket.identityPacketType else { throw IdentityError.wrongType }
     }
