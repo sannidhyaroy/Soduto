@@ -62,6 +62,9 @@
 		31366D3C2F412C8D0013911D /* ChannelOptions+Keepalive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31366D3B2F412C8D0013911D /* ChannelOptions+Keepalive.swift */; };
 		4421A24E650AC6F0BCA3918D /* BluetoothConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7151B226EE25BF105BEA7636 /* BluetoothConstants.swift */; };
 		DE5D59C9C1DE3D5DE0CE0B07 /* ConnectionMultiplexer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A85E01DA4CA41F4481F0A32 /* ConnectionMultiplexer.swift */; };
+		FC29DD7AE02589D12AC14894 /* ConnectionPeerAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7589E3C1388718B197D29C42 /* ConnectionPeerAddress.swift */; };
+		0FB790315C08F54D95DD35DD /* BluetoothSocketDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5EE06C5018E39AE4E0C432B /* BluetoothSocketDelegate.swift */; };
+		4F885EF56E6CE32377CDAEAE /* BluetoothIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE7DAECE69720F5929D9BF26 /* BluetoothIdentity.swift */; };
 		31366D3F2F4130750013911D /* NIOCore in Frameworks */ = {isa = PBXBuildFile; productRef = 31366D3E2F4130750013911D /* NIOCore */; };
 		31366D412F4130750013911D /* NIOPosix in Frameworks */ = {isa = PBXBuildFile; productRef = 31366D402F4130750013911D /* NIOPosix */; };
 		31366D432F4131470013911D /* NIOFoundationCompat in Frameworks */ = {isa = PBXBuildFile; productRef = 31366D422F4131470013911D /* NIOFoundationCompat */; };
@@ -341,6 +344,9 @@
 		31366D3B2F412C8D0013911D /* ChannelOptions+Keepalive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChannelOptions+Keepalive.swift"; sourceTree = "<group>"; };
 		7151B226EE25BF105BEA7636 /* BluetoothConstants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BluetoothConstants.swift; sourceTree = "<group>"; };
 		2A85E01DA4CA41F4481F0A32 /* ConnectionMultiplexer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionMultiplexer.swift; sourceTree = "<group>"; };
+		7589E3C1388718B197D29C42 /* ConnectionPeerAddress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionPeerAddress.swift; sourceTree = "<group>"; };
+		D5EE06C5018E39AE4E0C432B /* BluetoothSocketDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BluetoothSocketDelegate.swift; sourceTree = "<group>"; };
+		DE7DAECE69720F5929D9BF26 /* BluetoothIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BluetoothIdentity.swift; sourceTree = "<group>"; };
 		3152C3F22F353AFA005152CB /* Logger+Categories.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = "Logger+Categories.swift"; sourceTree = "<group>"; };
 		3152C3F42F353B1E005152CB /* Logger+Categories.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = "Logger+Categories.swift"; sourceTree = "<group>"; };
 		3152C3F72F368F7B005152CB /* Logger+Categories.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Logger+Categories.swift"; sourceTree = "<group>"; };
@@ -653,6 +659,9 @@
 			children = (
 				7151B226EE25BF105BEA7636 /* BluetoothConstants.swift */,
 				2A85E01DA4CA41F4481F0A32 /* ConnectionMultiplexer.swift */,
+				7589E3C1388718B197D29C42 /* ConnectionPeerAddress.swift */,
+				D5EE06C5018E39AE4E0C432B /* BluetoothSocketDelegate.swift */,
+				DE7DAECE69720F5929D9BF26 /* BluetoothIdentity.swift */,
 			);
 			path = Bluetooth;
 			sourceTree = "<group>";
@@ -1405,6 +1414,9 @@
 				317C4DF62F8A88AD00067638 /* SystemMediaController.swift in Sources */,
 				4421A24E650AC6F0BCA3918D /* BluetoothConstants.swift in Sources */,
 				DE5D59C9C1DE3D5DE0CE0B07 /* ConnectionMultiplexer.swift in Sources */,
+				FC29DD7AE02589D12AC14894 /* ConnectionPeerAddress.swift in Sources */,
+				0FB790315C08F54D95DD35DD /* BluetoothSocketDelegate.swift in Sources */,
+				4F885EF56E6CE32377CDAEAE /* BluetoothIdentity.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -192,6 +192,29 @@ public class CertificateUtils {
         let data2 = SecCertificateCopyData(certificate2) as Data
         return data1.elementsEqual(data2)
     }
+
+    // MARK: PEM functions
+
+    /// Encodes a certificate as PEM text, matching the format KDE Connect's
+    /// Bluetooth backend embeds directly in identity packets (there's no TLS
+    /// handshake over Bluetooth to carry the certificate instead).
+    public class func pemString(for certificate: SecCertificate) -> String {
+        let der = SecCertificateCopyData(certificate) as Data
+        let base64 = der.base64EncodedString(options: [.lineLength64Characters, .endLineWithLineFeed])
+        return "-----BEGIN CERTIFICATE-----\n\(base64)\n-----END CERTIFICATE-----\n"
+    }
+
+    /// Decodes a PEM-encoded certificate, as embedded in a Bluetooth identity
+    /// packet's `certificate` field. Returns nil for malformed input.
+    public class func certificate(fromPEM pem: String) -> SecCertificate? {
+        let base64 = pem
+            .split(separator: "\n")
+            .map(String.init)
+            .filter { !$0.hasPrefix("-----") }
+            .joined()
+        guard let der = Data(base64Encoded: base64) else { return nil }
+        return SecCertificateCreateWithData(nil, der as CFData)
+    }
     
     
     // MARK: Protocol v8 SHA256 Functions

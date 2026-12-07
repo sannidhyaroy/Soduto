@@ -103,7 +103,7 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
     
     public private(set) var identity: DataPacket? = nil
     public private(set) var peerCertificate: SecCertificate? = nil
-    public private(set) var peerAddress: SocketAddress
+    public private(set) var peerAddress: ConnectionPeerAddress
     
     /// The protocol version reported by the peer device.
     /// Defaults to 7 for backwards compatibility with older devices.
@@ -147,7 +147,31 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
     
     /// If true, connection will close after all pending uploads complete.
     private var shouldCloseAfterUploads: Bool = false
-    
+
+    // MARK: Properties - Bluetooth transport
+
+    /// Set (and `channel` left nil) for a Bluetooth-backed connection; nil for
+    /// a TCP-backed one. Owns the multiplexing-protocol state for the single
+    /// RFCOMM socket this connection runs over.
+    private var bluetoothMultiplexer: ConnectionMultiplexer?
+
+    /// Bridges `bluetoothMultiplexer`'s delegate callbacks back into this
+    /// connection; retained here since the multiplexer only holds it weakly.
+    private var bluetoothMultiplexerHandler: BluetoothMultiplexerHandler?
+
+    /// Buffers partial data for the default channel's newline-delimited JSON
+    /// packet stream, the same framing contract `KDEConnectPacketDecoder`
+    /// provides for the TCP path (the multiplexer only guarantees channel-level
+    /// framing, not packet-level framing).
+    private var bluetoothIncomingBuffer = Data()
+
+    /// Guards `sendBluetoothIdentity()` against being called more than once.
+    private var hasSentBluetoothIdentity = false
+
+    /// Supplies the physical Bluetooth RFCOMM socket for a Bluetooth-backed
+    /// connection. Set by whatever creates this connection over Bluetooth.
+    public weak var bluetoothSocketDelegate: BluetoothSocketDelegate?
+
     // MARK: Initialization / Deinitialization
     
     /// Creates an outgoing connection to the specified address.
@@ -159,8 +183,8 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
     ///   - eventLoopGroup: The NIO event loop group to use.
     init?(address: SocketAddress, identityPacket packet: DataPacket, config: ConnectionConfiguration, eventLoopGroup: EventLoopGroup) {
         guard let hostIdentity = config.hostCertificate else { return nil }
-        
-        self.peerAddress = address
+
+        self.peerAddress = .ip(address)
         self.config = config
         self.hostIdentity = hostIdentity
         self.eventLoopGroup = eventLoopGroup
@@ -202,7 +226,7 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
             return nil
         }
         
-        self.peerAddress = peerAddr
+        self.peerAddress = .ip(peerAddr)
         self.config = config
         self.hostIdentity = hostIdentity
         self.eventLoopGroup = eventLoopGroup
@@ -211,19 +235,56 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
         self.uploadQueue = Connection.createDispatchQueue(withLabel: "Payload upload queue")
         self.downloadQueue = Connection.createDispatchQueue(withLabel: "Payload download queue")
         super.init()
-        
+
         // Set up the channel pipeline
         self.setupChannelPipeline(channel: channel).whenFailure { [weak self] error in
             Logger.network.error("Failed to set up connection pipeline: \(error, privacy: .public)")
             self?.close()
         }
     }
-    
+
+    /// Creates a connection over Bluetooth RFCOMM.
+    ///
+    /// The caller (which owns the physical RFCOMM channel, added in a later
+    /// stage) must set `bluetoothSocketDelegate` and feed every chunk it reads
+    /// from the socket to `bluetoothSocketDidReceive(_:)`; this handles the
+    /// multiplexing protocol and KDE Connect packet framing on top of that.
+    ///
+    /// Unlike the TCP path, there's no UDP-broadcast step that hands us the
+    /// peer's identity before we connect, and no TLS handshake to sequence
+    /// around: the caller drives identity exchange explicitly by calling
+    /// `sendBluetoothIdentity()` (immediately, if the peer connected to us -
+    /// kdeconnect-kde's Bluetooth backend has the RFCOMM acceptor speak first -
+    /// or once the peer's identity has been read and applied, if we opened the
+    /// connection ourselves) and `trustBluetoothPeer()` once that identity has
+    /// been applied.
+    public init?(bluetoothAddress: String, bluetoothDeviceName: String, config: ConnectionConfiguration, eventLoopGroup: EventLoopGroup) {
+        guard let hostIdentity = config.hostCertificate else { return nil }
+
+        self.peerAddress = .bluetooth(address: bluetoothAddress, name: bluetoothDeviceName)
+        self.config = config
+        self.hostIdentity = hostIdentity
+        self.eventLoopGroup = eventLoopGroup
+        self.state = .Initializing
+        self.uploadQueue = Connection.createDispatchQueue(withLabel: "Payload upload queue")
+        self.downloadQueue = Connection.createDispatchQueue(withLabel: "Payload download queue")
+
+        super.init()
+
+        let multiplexer = ConnectionMultiplexer()
+        let handler = BluetoothMultiplexerHandler(connection: self)
+        self.bluetoothMultiplexer = multiplexer
+        self.bluetoothMultiplexerHandler = handler
+        multiplexer.delegate = handler
+        multiplexer.start()
+    }
+
     deinit {
         self.notificationObservers.forEach { NotificationCenter.default.removeObserver($0) }
         self.notificationObservers.removeAll()
         self.state = .Closed
         self.channel?.close(promise: nil)
+        self.bluetoothSocketDelegate?.bluetoothSocketClose()
     }
     
     // MARK: Public API
@@ -314,7 +375,17 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
             assertionFailure("Connection identity must be set before finishing initialization")
             return
         }
-        
+
+        if self.bluetoothMultiplexer != nil {
+            // Bluetooth has no TLS handshake to wait for: trust was already
+            // established from the identity packet's embedded certificate by
+            // trustBluetoothPeer(), so open the connection right away.
+            self.shouldFinishInitializationWhenSecured = true
+            self.state = .Open
+            Logger.network.debug("Connection \(self, privacy: .public) is now Open (Bluetooth)")
+            return
+        }
+
         guard self.waitingToSecure else {
             Logger.network.error("finishInitialization called before TLS was started for \(self, privacy: .public), closing connection")
             self.close()
@@ -326,7 +397,49 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
 
         self.observeNotifications()
     }
-    
+
+    /// Sends our identity over a Bluetooth connection, with our certificate
+    /// embedded as PEM (there is no TLS handshake over Bluetooth to carry it
+    /// instead, matching kdeconnect-kde's Bluetooth backend).
+    public func sendBluetoothIdentity() {
+        guard self.bluetoothMultiplexer != nil else { return }
+        guard !self.hasSentBluetoothIdentity else { return }
+        self.hasSentBluetoothIdentity = true
+        _ = self.send(DataPacket.bluetoothIdentityPacket(config: self.config))
+    }
+
+    /// Establishes trust for a Bluetooth peer from the certificate embedded in
+    /// its identity packet (already applied via `applyIdentity(packet:)`).
+    /// Bluetooth's own link-layer encryption stands in for the TLS handshake
+    /// TCP connections use, so this is the Bluetooth equivalent of
+    /// `handleTLSEstablished()`. Returns false, and closes the connection, if
+    /// a paired device's certificate does not match the one on file.
+    @discardableResult
+    public func trustBluetoothPeer() -> Bool {
+        guard case .bluetooth = self.peerAddress else { return false }
+        guard let identity = self.identity,
+              let pem = identity.getCertificatePEM(),
+              let peerCert = CertificateUtils.certificate(fromPEM: pem) else {
+            Logger.network.error("trustBluetoothPeer called without a usable certificate in the peer's identity packet")
+            return false
+        }
+
+        self.peerCertificate = peerCert
+        self.pairingHandler?.updateVerificationCode()
+
+        if self.pairingHandler?.pairingStatus == .Paired {
+            guard let deviceId = try? identity.getDeviceId(),
+                  let savedCertificate = self.config.deviceConfig(for: deviceId).certificate,
+                  CertificateUtils.compareCertificates(savedCertificate, peerCert) else {
+                Logger.network.error("Paired Bluetooth device certificate mismatch — closing connection")
+                self.close()
+                return false
+            }
+        }
+
+        return true
+    }
+
     /// Try sending a packet with completion handler.
     public func send(_ dataPacket: DataPacket, whenCompleted: SendingCompletionHandler? = nil) -> Bool {
         if dataPacket.hasPayload() {
@@ -357,15 +470,21 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
     
     public func close() {
         self.channel?.close(promise: nil)
+        self.bluetoothSocketDelegate?.bluetoothSocketClose()
     }
-    
+
     public func closeAfterWriting() {
         if self.hasActiveUploadTasks {
             // Don't close yet - set flag to close after uploads complete
             Logger.network.debug("Connection: deferring close until uploads complete")
             self.shouldCloseAfterUploads = true
+        } else if let channel = self.channel {
+            channel.close(mode: .output, promise: nil)
         } else {
-            self.channel?.close(mode: .output, promise: nil)
+            // RFCOMM has no clean TCP-style half-close; Bluetooth connections
+            // never have active upload tasks in the first place (payload
+            // transfer over Bluetooth isn't implemented yet), so just close.
+            self.bluetoothSocketDelegate?.bluetoothSocketClose()
         }
     }
     
@@ -736,36 +855,45 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
         }
         
         if mutablePacket.payloadInfo != nil {
-            // Create DownloadTask for packets with payload
-            // Extract host IP from peer address
-            // IPv4 format: "ip:port", IPv6 format: "[ip]:port"
-            let peerHost: String
-            let addressDesc = self.peerAddress.description
-            if addressDesc.hasPrefix("[") {
-                // IPv6: extract between brackets
-                if let endBracket = addressDesc.firstIndex(of: "]") {
-                    peerHost = String(addressDesc[addressDesc.index(after: addressDesc.startIndex)..<endBracket])
+            switch self.peerAddress {
+            case .ip:
+                // Create DownloadTask for packets with payload
+                // Extract host IP from peer address
+                // IPv4 format: "ip:port", IPv6 format: "[ip]:port"
+                let peerHost: String
+                let addressDesc = self.peerAddress.description
+                if addressDesc.hasPrefix("[") {
+                    // IPv6: extract between brackets
+                    if let endBracket = addressDesc.firstIndex(of: "]") {
+                        peerHost = String(addressDesc[addressDesc.index(after: addressDesc.startIndex)..<endBracket])
+                    } else {
+                        peerHost = addressDesc
+                    }
                 } else {
-                    peerHost = addressDesc
+                    // IPv4: extract before last colon
+                    if let lastColon = addressDesc.lastIndex(of: ":") {
+                        peerHost = String(addressDesc[..<lastColon])
+                    } else {
+                        peerHost = addressDesc
+                    }
                 }
-            } else {
-                // IPv4: extract before last colon
-                if let lastColon = addressDesc.lastIndex(of: ":") {
-                    peerHost = String(addressDesc[..<lastColon])
-                } else {
-                    peerHost = addressDesc
-                }
+
+                mutablePacket.downloadTask = DownloadTask(
+                    packet: mutablePacket,
+                    peerHost: peerHost,
+                    hostIdentity: self.hostIdentity,
+                    expectedPeerCertificate: self.peerCertificate,
+                    eventLoopGroup: self.eventLoopGroup,
+                    writeQueue: self.downloadQueue,
+                    delegateQueue: .main
+                )
+            case .bluetooth:
+                // Payload transfer over Bluetooth isn't implemented yet: drop
+                // the payload reference so the packet is still delivered
+                // (several packet types carry optional metadata alongside a
+                // payload), just without a way to actually fetch it.
+                Logger.network.notice("Ignoring payload on Bluetooth packet type \(mutablePacket.type, privacy: .public): not yet supported")
             }
-            
-            mutablePacket.downloadTask = DownloadTask(
-                packet: mutablePacket,
-                peerHost: peerHost,
-                hostIdentity: self.hostIdentity,
-                expectedPeerCertificate: self.peerCertificate,
-                eventLoopGroup: self.eventLoopGroup,
-                writeQueue: self.downloadQueue,
-                delegateQueue: .main
-            )
         }
         
         self.handle(packet: mutablePacket)
@@ -987,6 +1115,34 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
         self.state = .Closed
         _ = self.discardUnsentPackets(silently: true)
     }
+
+    // MARK: Public - Bluetooth transport
+
+    /// Feeds raw bytes read from the underlying RFCOMM socket into the
+    /// multiplexing protocol. Called by the Bluetooth socket wrapper
+    /// (`bluetoothSocketDelegate`'s counterpart) as data arrives.
+    public func bluetoothSocketDidReceive(_ data: Data) {
+        self.bluetoothMultiplexer?.didReceive(data)
+    }
+
+    /// Notifies the connection that the underlying RFCOMM socket has closed.
+    /// Called by the Bluetooth socket wrapper; mirrors `handleChannelInactive()`.
+    public func bluetoothSocketDidClose() {
+        self.bluetoothMultiplexer?.handleUnderlyingConnectionClosed()
+        self.handleChannelInactive()
+    }
+
+    /// Splits the default channel's raw byte stream into newline-delimited
+    /// packets, mirroring `KDEConnectPacketDecoder`'s framing for the TCP path.
+    fileprivate func handleBluetoothChannelData(_ data: Data) {
+        self.bluetoothIncomingBuffer.append(data)
+
+        while let newlineIndex = self.bluetoothIncomingBuffer.firstIndex(of: 0x0A) {
+            let packetData = self.bluetoothIncomingBuffer[self.bluetoothIncomingBuffer.startIndex..<newlineIndex]
+            self.bluetoothIncomingBuffer.removeSubrange(self.bluetoothIncomingBuffer.startIndex...newlineIndex)
+            self.handleReceivedData(Data(packetData))
+        }
+    }
     
     fileprivate func handleWriteComplete(tag: Int) {
         var packetInfoToFinalize: DataPacketSendingInfo?
@@ -1011,29 +1167,46 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
     // MARK: Private - Sending
     
     private func sendSimplePacket(_ packet: DataPacket, whenCompleted: SendingCompletionHandler? = nil) -> Bool {
-        guard let channel = self.channel else {
-            self.finalizeSending(packet: packet, completionHandler: whenCompleted, packetSent: false, payloadSent: false)
-            return true
-        }
-        
-        #if DEBUG
-            Logger.network.debug("send(:\(String(describing: packet), privacy: .public) whenCompleted:\(String(describing: whenCompleted), privacy: .public)) [\(String(describing: self), privacy: .public)]")
-        #else
-            Logger.network.debug("send(type: \(packet.type, privacy: .public), id: \(packet.id, privacy: .public)) [\(String(describing: self), privacy: .public)]")
-        #endif
-        
         guard let bytes = try? packet.serialize() else {
             Logger.network.error("Failed to serialize packet type: \(packet.type, privacy: .public)")
             self.finalizeSending(packet: packet, completionHandler: whenCompleted, packetSent: false, payloadSent: false)
             return true
         }
-        
         let data = Data(bytes)
+
+        if let multiplexer = self.bluetoothMultiplexer {
+            #if DEBUG
+                Logger.network.debug("send(:\(String(describing: packet), privacy: .public) whenCompleted:\(String(describing: whenCompleted), privacy: .public)) [\(String(describing: self), privacy: .public)]")
+            #else
+                Logger.network.debug("send(type: \(packet.type, privacy: .public), id: \(packet.id, privacy: .public)) [\(String(describing: self), privacy: .public)]")
+            #endif
+
+            let info = DataPacketSendingInfo(dataPacket: packet, uploadTask: nil, completionHandler: whenCompleted)
+            self.packetsSendingLock.lock()
+            self.packetsSending.append(info)
+            self.packetsSendingLock.unlock()
+
+            multiplexer.write(data, toChannel: BluetoothConstants.defaultChannelUUID)
+            self.handleWriteComplete(tag: Int(packet.id))
+            return true
+        }
+
+        guard let channel = self.channel else {
+            self.finalizeSending(packet: packet, completionHandler: whenCompleted, packetSent: false, payloadSent: false)
+            return true
+        }
+
+        #if DEBUG
+            Logger.network.debug("send(:\(String(describing: packet), privacy: .public) whenCompleted:\(String(describing: whenCompleted), privacy: .public)) [\(String(describing: self), privacy: .public)]")
+        #else
+            Logger.network.debug("send(type: \(packet.type, privacy: .public), id: \(packet.id, privacy: .public)) [\(String(describing: self), privacy: .public)]")
+        #endif
+
         let info = DataPacketSendingInfo(dataPacket: packet, uploadTask: nil, completionHandler: whenCompleted)
         self.packetsSendingLock.lock()
         self.packetsSending.append(info)
         self.packetsSendingLock.unlock()
-        
+
         // Write Data directly so RawDataEncoder can process it
         channel.writeAndFlush(data).whenComplete { [weak self] result in
             switch result {
@@ -1043,7 +1216,7 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
                 Logger.network.error("Failed to write packet: \(error, privacy: .public)")
             }
         }
-        
+
         return true
     }
     
@@ -1129,8 +1302,11 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
     private func rememberHwAddress() {
         guard self.pairingStatus == .Paired else { return }
         guard let deviceId = (try? self.identity?.getDeviceId()) ?? nil else { return }
-        guard let hwAddress = NetworkUtils.hwAddress(for: self.peerAddress) else { return }
-        
+        // Only IP connections have an ARP-table hardware address to look up;
+        // Bluetooth connections already have a stable address of their own.
+        guard case .ip(let ipAddress) = self.peerAddress else { return }
+        guard let hwAddress = NetworkUtils.hwAddress(for: ipAddress) else { return }
+
         self.config.deviceConfig(for: deviceId).addHwAddress(hwAddress)
     }
     
@@ -1213,5 +1389,40 @@ private final class ConnectionHandler: ChannelInboundHandler {
     func errorCaught(context: ChannelHandlerContext, error: Error) {
         Logger.network.error("Connection error: \(error, privacy: .public)")
         context.close(promise: nil)
+    }
+}
+
+/// Bridges `ConnectionMultiplexer`'s callbacks to `Connection`, the Bluetooth
+/// counterpart of `ConnectionHandler` above.
+private final class BluetoothMultiplexerHandler: ConnectionMultiplexerDelegate {
+
+    private weak var connection: Connection?
+
+    init(connection: Connection) {
+        self.connection = connection
+    }
+
+    func multiplexer(_ multiplexer: ConnectionMultiplexer, didProduceOutgoingData data: Data) {
+        connection?.bluetoothSocketDelegate?.bluetoothSocketWrite(data)
+    }
+
+    func multiplexer(_ multiplexer: ConnectionMultiplexer, didOpenChannel channelId: UUID) {
+        // Soduto only ever uses the default channel; other channels the peer
+        // opens (not currently expected) are left unused.
+    }
+
+    func multiplexer(_ multiplexer: ConnectionMultiplexer, channel channelId: UUID, didReceiveData data: Data) {
+        guard channelId == BluetoothConstants.defaultChannelUUID else { return }
+        connection?.handleBluetoothChannelData(data)
+    }
+
+    func multiplexer(_ multiplexer: ConnectionMultiplexer, didCloseChannel channelId: UUID) {
+        guard channelId == BluetoothConstants.defaultChannelUUID else { return }
+        connection?.handleChannelInactive()
+    }
+
+    func multiplexer(_ multiplexer: ConnectionMultiplexer, channel channelId: UUID, didWriteBytes amount: Int) {
+        // No payload transfer over Bluetooth yet, so there is nothing queued
+        // on write credit to react to.
     }
 }
