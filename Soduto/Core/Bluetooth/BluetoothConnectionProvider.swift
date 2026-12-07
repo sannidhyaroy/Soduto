@@ -55,6 +55,16 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
 
     public weak var delegate: BluetoothConnectionProviderDelegate?
 
+    /// Whether the KDE Connect RFCOMM service is actually being advertised
+    /// right now - true only once `start()` has both published the SDP
+    /// record and registered for incoming channels, not merely once asked
+    /// to start. Meant for a status indicator in preferences: `start()`
+    /// quietly does nothing useful if, say, the Mac's Bluetooth radio is off
+    /// or IOBluetooth refuses the service record, and this is how that shows up.
+    public var isAdvertising: Bool {
+        return self.publishedServiceRecord != nil && self.incomingChannelNotification != nil
+    }
+
     private let config: ConnectionConfiguration
     /// Bluetooth connections don't use NIO's networking stack at all (no
     /// sockets of their own), but `Connection` still stores an `EventLoopGroup`

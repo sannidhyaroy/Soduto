@@ -111,6 +111,24 @@
                                     <action selector="sharePopUp:" target="DvB-YZ-h1x" id="bTS-7S-O4t"/>
                                 </connections>
                             </button>
+                            <button toolTip="Connect to other devices over Bluetooth when they aren't on the same network" allowsExpansionToolTips="YES" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="Blu-01-Chk">
+                                <rect key="frame" x="18" y="49" width="194" height="18"/>
+                                <buttonCell key="cell" type="check" title="Enable Bluetooth" bezelStyle="regularSquare" imagePosition="left" state="on" inset="2" id="Blu-02-Cel">
+                                    <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                    <font key="font" metaFont="system"/>
+                                </buttonCell>
+                                <connections>
+                                    <action selector="bluetoothEnabled:" target="DvB-YZ-h1x" id="Blu-03-Act"/>
+                                </connections>
+                            </button>
+                            <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="Blu-06-Lbl">
+                                <rect key="frame" x="18" y="33" width="194" height="14"/>
+                                <textFieldCell key="cell" lineBreakMode="clipping" title="Bluetooth connections disabled" id="Blu-07-Cel">
+                                    <font key="font" metaFont="smallSystem"/>
+                                    <color key="textColor" name="secondaryLabelColor" catalog="System" colorSpace="catalog"/>
+                                    <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                </textFieldCell>
+                            </textField>
                             <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="c5D-ye-GR9">
                                 <rect key="frame" x="18" y="42" width="79" height="16"/>
                                 <textFieldCell key="cell" lineBreakMode="clipping" title="Device Type" id="wje-l1-7nw">
@@ -157,7 +175,11 @@
                             <constraint firstItem="4Sw-sK-E8z" firstAttribute="top" secondItem="C5M-Oh-OEn" secondAttribute="bottom" constant="8" id="agz-0S-IZ3"/>
                             <constraint firstAttribute="bottom" secondItem="5yr-UB-BDO" secondAttribute="bottom" constant="40" id="b7t-un-KxW"/>
                             <constraint firstItem="c5D-ye-GR9" firstAttribute="centerY" secondItem="5yr-UB-BDO" secondAttribute="centerY" id="d2Y-SC-RxZ"/>
-                            <constraint firstItem="c5D-ye-GR9" firstAttribute="top" secondItem="4Sw-sK-E8z" secondAttribute="bottom" constant="10" id="fMh-9p-RKp"/>
+                            <constraint firstItem="c5D-ye-GR9" firstAttribute="top" secondItem="Blu-06-Lbl" secondAttribute="bottom" constant="10" id="fMh-9p-RKp"/>
+                            <constraint firstItem="Blu-01-Chk" firstAttribute="top" secondItem="4Sw-sK-E8z" secondAttribute="bottom" constant="8" id="Blu-04-Top"/>
+                            <constraint firstItem="Blu-01-Chk" firstAttribute="leading" secondItem="4Sw-sK-E8z" secondAttribute="leading" id="Blu-05-Led"/>
+                            <constraint firstItem="Blu-06-Lbl" firstAttribute="top" secondItem="Blu-01-Chk" secondAttribute="bottom" constant="4" id="Blu-08-Top"/>
+                            <constraint firstItem="Blu-06-Lbl" firstAttribute="leading" secondItem="Blu-01-Chk" secondAttribute="leading" id="Blu-09-Led"/>
                             <constraint firstItem="y8R-df-guQ" firstAttribute="top" secondItem="JI8-Vn-Ayd" secondAttribute="bottom" constant="100" id="pa2-WF-272"/>
                             <constraint firstItem="4Sw-sK-E8z" firstAttribute="trailing" secondItem="Nu6-PX-g25" secondAttribute="trailing" id="pi2-DE-UuM"/>
                             <constraint firstItem="y8R-df-guQ" firstAttribute="leading" secondItem="JI8-Vn-Ayd" secondAttribute="leading" id="tK3-Kf-Uar"/>
@@ -171,6 +193,8 @@
                     </view>
                     <connections>
                         <outlet property="automaticCheckForUpdates" destination="C5M-Oh-OEn" id="HcX-tU-NLN"/>
+                        <outlet property="bluetoothEnabledCheckbox" destination="Blu-01-Chk" id="Blu-10-Out"/>
+                        <outlet property="bluetoothStatusLabel" destination="Blu-06-Lbl" id="Blu-11-Out"/>
                         <outlet property="deviceTypeButton" destination="5yr-UB-BDO" id="NQn-Db-wtj"/>
                         <outlet property="disableSharePopUpCheckbox" destination="4Sw-sK-E8z" id="0Ki-k4-394"/>
                         <outlet property="hostNameLabel" destination="JI8-Vn-Ayd" id="y72-cI-p8V"/>

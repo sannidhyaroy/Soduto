@@ -88,7 +88,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, DeviceManagerDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(wakeUpListener(_:)), name: NSWorkspace.didWakeNotification, object: nil)
         
         self.connectionProvider.start()
-        self.bluetoothConnectionProvider.start()
+        if AppDefaultsStore.Preferences.bluetoothEnabled {
+            self.bluetoothConnectionProvider.start()
+        }
 
         showWelcomeWindow()
     }
