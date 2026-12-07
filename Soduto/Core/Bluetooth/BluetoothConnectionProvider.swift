@@ -1,0 +1,396 @@
+//
+//  BluetoothConnectionProvider.swift
+//  Soduto
+//
+//  Created by Claude on 2026-12-07.
+//  Copyright © 2026 Soduto. All rights reserved.
+//
+
+import Foundation
+import IOBluetooth
+import NIOCore
+import os
+
+/// Delegate for `BluetoothConnectionProvider`, mirroring `ConnectionProviderDelegate`'s
+/// shape for the TCP/UDP/mDNS path (`ConnectionProvider.swift`).
+///
+/// Kept as its own protocol for now rather than reusing `ConnectionProviderDelegate`
+/// directly, since that protocol's methods are typed to the concrete `ConnectionProvider`
+/// class. Unifying the two (so `DeviceManager` can implement one protocol covering
+/// both providers) is a later stage's job, once both providers exist to design the
+/// shared shape against.
+public protocol BluetoothConnectionProviderDelegate: AnyObject {
+    func isNewConnectionNeeded(byBluetoothProvider provider: BluetoothConnectionProvider, deviceId: String) -> Bool
+    func bluetoothConnectionProvider(_ provider: BluetoothConnectionProvider, didCreateConnection connection: Connection)
+}
+
+/// Discovers and accepts KDE Connect Bluetooth RFCOMM connections, and turns
+/// them into `Connection` instances - the Bluetooth counterpart of
+/// `ConnectionProvider` (TCP/UDP/mDNS).
+///
+/// macOS's classic Bluetooth stack only lets two devices open an RFCOMM
+/// channel once they're already paired at the OS level (Bluetooth's own
+/// PIN/passkey exchange) - that pairing is what `Connection.trustBluetoothPeer()`
+/// leans on as a stand-in for TLS, so this provider only ever looks at
+/// `IOBluetoothDevice.pairedDevices()`, never general nearby-device discovery.
+///
+/// IMPORTANT: this file could not be compiled or run anywhere in the session
+/// that wrote it - there is no macOS/IOBluetooth outside Xcode, and this
+/// session runs on Linux. Every IOBluetooth call here is written from the
+/// documented Objective-C API shape, cross-checked where possible against
+/// real call sites in Qt's and Chromium's open-source macOS Bluetooth
+/// backends, but none of it has actually built. A handful of specific things
+/// are flagged inline as needing on-device confirmation; a first Xcode build
+/// of this file is the real review, more so than for any other part of this
+/// Bluetooth support.
+public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
+
+    /// How often already-paired devices are re-scanned for the KDE Connect
+    /// SDP service (SDP queries are cheap enough locally, but the peer has
+    /// to be awake and have Soduto/KDE Connect running - periodic polling is
+    /// the only option, there's no push notification for "a paired device
+    /// started advertising a service").
+    private static let scanInterval: TimeInterval = 15.0
+
+    public weak var delegate: BluetoothConnectionProviderDelegate?
+
+    private let config: ConnectionConfiguration
+    private let eventLoopGroup: EventLoopGroup
+
+    private var isStarted = false
+    private var scanTimer: Timer?
+
+    /// Keeps the incoming-channel registration alive; unregistering drops it.
+    private var incomingChannelNotification: IOBluetoothUserNotification?
+
+    /// Keeps the advertised SDP record alive; removing it drops it.
+    private var publishedServiceRecord: IOBluetoothSDPServiceRecord?
+
+    /// Connections still exchanging identity (mirrors ConnectionProvider's
+    /// own `pendingConnections`).
+    private var pendingConnections: Set<Connection> = []
+
+    /// The RFCOMM socket wrapper backing each connection this provider owns,
+    /// keyed by the connection's identity (Connection has no simpler key).
+    /// Keeping this alive here is what keeps `BluetoothRFCOMMSocket` itself
+    /// alive, since `Connection.bluetoothSocketDelegate` only holds it weakly.
+    private var sockets: [ObjectIdentifier: BluetoothRFCOMMSocket] = [:]
+
+    /// Addresses with an SDP query or RFCOMM open already in flight, so the
+    /// periodic scan doesn't pile up duplicate attempts to the same device.
+    private var addressesInProgress: Set<String> = []
+
+    public init(config: ConnectionConfiguration, eventLoopGroup: EventLoopGroup) {
+        self.config = config
+        self.eventLoopGroup = eventLoopGroup
+        super.init()
+    }
+
+    deinit {
+        self.stop()
+    }
+
+    public func start() {
+        guard !self.isStarted else { return }
+        self.isStarted = true
+
+        self.publishService()
+        self.registerForIncomingChannels()
+
+        self.scanTimer = Timer.scheduledTimer(withTimeInterval: Self.scanInterval, repeats: true) { [weak self] _ in
+            self?.scanPairedDevices()
+        }
+        self.scanPairedDevices()
+    }
+
+    public func stop() {
+        guard self.isStarted else { return }
+        self.isStarted = false
+
+        self.scanTimer?.invalidate()
+        self.scanTimer = nil
+
+        self.incomingChannelNotification?.unregister()
+        self.incomingChannelNotification = nil
+
+        self.publishedServiceRecord?.removeServiceRecord()
+        self.publishedServiceRecord = nil
+
+        for connection in self.pendingConnections {
+            connection.close()
+        }
+        self.pendingConnections.removeAll()
+        self.sockets.removeAll()
+        self.addressesInProgress.removeAll()
+    }
+
+    // MARK: - Advertising (acceptor side)
+
+    /// Builds the KDE Connect service's `IOBluetoothSDPUUID` from
+    /// `BluetoothConstants.serviceUUID`'s raw 16 bytes (the same wire-order
+    /// bytes `ConnectionMultiplexer` uses for its own channel UUIDs).
+    ///
+    /// NEEDS ON-DEVICE CONFIRMATION: `IOBluetoothSDPUUID(bytes:length:)`'s
+    /// exact Swift parameter labels/types (this is bridged from the
+    /// Objective-C class factory method `+uuidWithBytes:length:`, which
+    /// Swift may import under a different initializer shape).
+    private func makeServiceUUID() -> IOBluetoothSDPUUID? {
+        let uuidBytes = BluetoothConstants.serviceUUID.bluetoothWireBytes
+        return uuidBytes.withUnsafeBytes { rawBuffer in
+            IOBluetoothSDPUUID(bytes: rawBuffer.baseAddress, length: UInt32(rawBuffer.count))
+        }
+    }
+
+    /// Publishes an SDP service record advertising the KDE Connect RFCOMM
+    /// service, so other paired devices can find us. The dictionary shape
+    /// here (string keys like "0001 - ServiceClassIDList") is the classic
+    /// IOBluetooth SDP-record format used by `publishedServiceRecord(with:)`.
+    ///
+    /// NEEDS ON-DEVICE CONFIRMATION: this exact dictionary shape, and the
+    /// Swift name `publishedServiceRecord(with:)` itself - the Objective-C
+    /// selector is `+publishedServiceRecordWithDictionary:`, which Swift may
+    /// import as `publishedServiceRecord(withDictionary:)` instead. Both the
+    /// dictionary shape and this name are written from memory of the
+    /// long-standing, widely-mirrored IOBluetooth SDP-record pattern (going
+    /// back to Apple's old Bluetooth Serial Port sample code), not from a
+    /// source read in this session.
+    private func publishService() {
+        guard let sdpUUID = self.makeServiceUUID() else {
+            Logger.network.error("Bluetooth: failed to build service UUID for SDP record")
+            return
+        }
+
+        let serviceDictionary: [String: Any] = [
+            "0001 - ServiceClassIDList": [sdpUUID],
+            "0100 - ServiceName": BluetoothConstants.serviceName,
+            // L2CAP, then RFCOMM with a placeholder channel - the OS assigns
+            // a real, free RFCOMM channel number on publish; read it back
+            // below via getRFCOMMChannelID(_:).
+            "0004 - ProtocolDescriptorList": [
+                [["UUID": "0100"]],
+                [["UUID": "0003"], ["RFCOMMChannel": 0]]
+            ]
+        ]
+
+        guard let serviceRecord = IOBluetoothSDPServiceRecord.publishedServiceRecord(with: serviceDictionary as NSDictionary) else {
+            Logger.network.error("Bluetooth: failed to publish KDE Connect SDP service record")
+            return
+        }
+        self.publishedServiceRecord = serviceRecord
+
+        var channelID: BluetoothRFCOMMChannelID = 0
+        guard serviceRecord.getRFCOMMChannelID(&channelID) == kIOReturnSuccess else {
+            Logger.network.error("Bluetooth: published service record has no RFCOMM channel ID")
+            self.publishedServiceRecord = nil
+            return
+        }
+
+        Logger.network.info("Bluetooth: advertising KDE Connect service on RFCOMM channel \(channelID, privacy: .public)")
+    }
+
+    /// Registers to be notified whenever a peer opens an RFCOMM channel to
+    /// the channel number `publishService()` was assigned.
+    private func registerForIncomingChannels() {
+        var channelID: BluetoothRFCOMMChannelID = 0
+        guard let serviceRecord = self.publishedServiceRecord,
+              serviceRecord.getRFCOMMChannelID(&channelID) == kIOReturnSuccess else {
+            Logger.network.error("Bluetooth: cannot listen for incoming channels without a published service record")
+            return
+        }
+
+        self.incomingChannelNotification = IOBluetoothRFCOMMChannel.register(
+            forChannelOpenNotifications: self,
+            selector: #selector(BluetoothConnectionProvider.rfcommChannelOpened(_:channel:)),
+            withChannelID: channelID,
+            direction: kIOBluetoothUserNotificationChannelDirectionIncoming
+        )
+    }
+
+    /// Called by IOBluetooth when a peer opens an RFCOMM channel to our
+    /// advertised service. We're the acceptor for this channel, so per the
+    /// handshake design in `Connection`'s Bluetooth initializer, we speak
+    /// first.
+    @objc private func rfcommChannelOpened(_ notification: IOBluetoothUserNotification!, channel: IOBluetoothRFCOMMChannel!) {
+        guard let channel = channel else { return }
+        let device = channel.getDevice()
+        let address = device?.addressString ?? "unknown"
+        Logger.network.debug("Bluetooth: incoming RFCOMM channel opened from \(address, privacy: .public)")
+
+        guard let connection = Connection(
+            bluetoothAddress: address,
+            bluetoothDeviceName: device?.name ?? "Unknown device",
+            config: self.config,
+            eventLoopGroup: self.eventLoopGroup
+        ) else {
+            Logger.network.error("Bluetooth: failed to create connection for incoming channel")
+            channel.closeChannel()
+            return
+        }
+
+        let socket = BluetoothRFCOMMSocket(channel: channel)
+        socket.connection = connection
+        connection.delegate = self
+        connection.bluetoothSocketDelegate = socket
+        self.sockets[ObjectIdentifier(connection)] = socket
+        self.pendingConnections.insert(connection)
+
+        connection.startBluetoothMultiplexer()
+        connection.sendBluetoothIdentity()
+    }
+
+    // MARK: - Discovery (initiator side)
+
+    /// Re-scans already-paired devices, performing an SDP query against each
+    /// one we're not already talking to or querying, to see if any of them
+    /// are running KDE Connect's Bluetooth service right now.
+    ///
+    /// NEEDS ON-DEVICE CONFIRMATION: `IOBluetoothDevice.pairedDevices()` - a
+    /// long-standing, stable classic-Bluetooth API, but not one this session
+    /// found a real call site for to double-check against.
+    private func scanPairedDevices() {
+        guard let pairedDevices = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] else { return }
+
+        for device in pairedDevices {
+            guard let address = device.addressString else { continue }
+            guard !self.addressesInProgress.contains(address) else { continue }
+            guard !self.hasConnection(toAddress: address) else { continue }
+
+            self.addressesInProgress.insert(address)
+            device.performSDPQuery(self)
+        }
+    }
+
+    private func hasConnection(toAddress address: String) -> Bool {
+        for connection in self.pendingConnections {
+            if case .bluetooth(let connectionAddress, _) = connection.peerAddress, connectionAddress == address {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// IOBluetoothDevice's informal SDP-query-completion callback: called
+    /// back on whatever object `performSDPQuery(_:)` was given, if (and only
+    /// if) that object implements this exact selector - there is no formal
+    /// Swift protocol to conform to.
+    ///
+    /// NEEDS ON-DEVICE CONFIRMATION: the selector name/signature itself
+    /// (`sdpQueryComplete(_:status:)`), and in turn whether this gets called
+    /// at all - if IOBluetoothDevice expects a different selector, this
+    /// silently never fires rather than failing to build.
+    @objc fileprivate func sdpQueryComplete(_ device: IOBluetoothDevice!, status: IOReturn) {
+        defer {
+            if let address = device?.addressString {
+                self.addressesInProgress.remove(address)
+            }
+        }
+
+        guard status == kIOReturnSuccess, let device = device, let address = device.addressString else { return }
+        guard let sdpUUID = self.makeServiceUUID() else { return }
+        guard let serviceRecord = device.getServiceRecord(forUUID: sdpUUID) else {
+            // Paired, but not currently running KDE Connect's Bluetooth service.
+            return
+        }
+
+        var channelID: BluetoothRFCOMMChannelID = 0
+        guard serviceRecord.getRFCOMMChannelID(&channelID) == kIOReturnSuccess else { return }
+
+        Logger.network.debug("Bluetooth: found KDE Connect service on paired device \(address, privacy: .public), opening RFCOMM channel \(channelID, privacy: .public)")
+        self.openConnection(to: device, channelID: channelID)
+    }
+
+    /// Opens an outgoing RFCOMM connection to a paired device's advertised
+    /// KDE Connect channel. We're the RFCOMM initiator here, so per the
+    /// handshake design in `Connection`'s Bluetooth initializer, we wait for
+    /// the peer to speak first (handled in `connection(_:didReadPacket:)`
+    /// below).
+    private func openConnection(to device: IOBluetoothDevice, channelID: BluetoothRFCOMMChannelID) {
+        guard let address = device.addressString else { return }
+        guard let connection = Connection(
+            bluetoothAddress: address,
+            bluetoothDeviceName: device.name ?? "Unknown device",
+            config: self.config,
+            eventLoopGroup: self.eventLoopGroup
+        ) else {
+            Logger.network.error("Bluetooth: failed to create outgoing connection")
+            return
+        }
+
+        let socket = BluetoothRFCOMMSocket()
+        socket.connection = connection
+        connection.delegate = self
+        connection.bluetoothSocketDelegate = socket
+        self.sockets[ObjectIdentifier(connection)] = socket
+        self.pendingConnections.insert(connection)
+        connection.startBluetoothMultiplexer()
+
+        var channel: IOBluetoothRFCOMMChannel?
+        let result = device.openRFCOMMChannelAsync(&channel, withChannelID: channelID, delegate: socket)
+        guard result == kIOReturnSuccess, let openedChannel = channel else {
+            Logger.network.error("Bluetooth: openRFCOMMChannelAsync failed with status \(result, privacy: .public)")
+            self.pendingConnections.remove(connection)
+            self.sockets.removeValue(forKey: ObjectIdentifier(connection))
+            return
+        }
+        socket.didOpen(channel: openedChannel)
+    }
+
+    // MARK: - ConnectionDelegate
+
+    public func connection(_ connection: Connection, didSwitchToState state: Connection.State) {
+        switch state {
+        case .Open:
+            self.pendingConnections.remove(connection)
+            connection.readPackets()
+            self.delegate?.bluetoothConnectionProvider(self, didCreateConnection: connection)
+        case .Closed:
+            self.pendingConnections.remove(connection)
+            self.sockets.removeValue(forKey: ObjectIdentifier(connection))
+        case .Initializing:
+            break
+        }
+    }
+
+    public func connection(_ connection: Connection, didSendPacket packet: DataPacket, uploadedPayload: Bool) {
+        // Bluetooth has no TLS-upgrade step to drive from here, unlike
+        // ConnectionProvider's TCP path - the identity/trust handshake is
+        // driven entirely from didReadPacket below.
+    }
+
+    public func connection(_ connection: Connection, didReadPacket packet: DataPacket) {
+        guard connection.state == .Initializing else { return }
+        guard packet.isIdentityPacket else { return }
+        guard connection.identity == nil else { return }
+
+        do {
+            try connection.applyIdentity(packet: packet)
+        } catch {
+            Logger.network.error("Bluetooth: failed to apply peer identity: \(error, privacy: .public)")
+            connection.close()
+            return
+        }
+
+        guard let deviceId = try? connection.identity?.getDeviceId() else {
+            connection.close()
+            return
+        }
+        guard self.delegate?.isNewConnectionNeeded(byBluetoothProvider: self, deviceId: deviceId) ?? true else {
+            Logger.network.debug("Bluetooth: connection to \(deviceId, privacy: .public) not needed, closing")
+            connection.close()
+            return
+        }
+
+        guard connection.trustBluetoothPeer() else {
+            connection.close()
+            return
+        }
+
+        connection.finishInitialization()
+        // No-op if we already sent ours (we were the acceptor); sends now,
+        // for the first time, if we were the initiator waiting on the
+        // peer's identity before responding with our own.
+        connection.sendBluetoothIdentity()
+    }
+
+    public func connectionCapacityChanged(_ connection: Connection) { }
+}
