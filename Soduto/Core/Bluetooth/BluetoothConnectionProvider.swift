@@ -9,6 +9,7 @@
 import Foundation
 import IOBluetooth
 import NIOCore
+import NIOPosix
 import os
 
 /// Delegate for `BluetoothConnectionProvider`, mirroring `ConnectionProviderDelegate`'s
@@ -55,7 +56,11 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
     public weak var delegate: BluetoothConnectionProviderDelegate?
 
     private let config: ConnectionConfiguration
-    private let eventLoopGroup: EventLoopGroup
+    /// Bluetooth connections don't use NIO's networking stack at all (no
+    /// sockets of their own), but `Connection` still stores an `EventLoopGroup`
+    /// for parity with the TCP path (payload transfer over Bluetooth will
+    /// need one once it's implemented) - owned here, one thread is plenty.
+    private let eventLoopGroup: MultiThreadedEventLoopGroup = MultiThreadedEventLoopGroup(numberOfThreads: 1)
 
     private var isStarted = false
     private var scanTimer: Timer?
@@ -80,14 +85,14 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
     /// periodic scan doesn't pile up duplicate attempts to the same device.
     private var addressesInProgress: Set<String> = []
 
-    public init(config: ConnectionConfiguration, eventLoopGroup: EventLoopGroup) {
+    public init(config: ConnectionConfiguration) {
         self.config = config
-        self.eventLoopGroup = eventLoopGroup
         super.init()
     }
 
     deinit {
         self.stop()
+        try? self.eventLoopGroup.syncShutdownGracefully()
     }
 
     public func start() {
