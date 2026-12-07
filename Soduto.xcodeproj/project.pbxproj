@@ -65,6 +65,8 @@
 		FC29DD7AE02589D12AC14894 /* ConnectionPeerAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7589E3C1388718B197D29C42 /* ConnectionPeerAddress.swift */; };
 		0FB790315C08F54D95DD35DD /* BluetoothSocketDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5EE06C5018E39AE4E0C432B /* BluetoothSocketDelegate.swift */; };
 		4F885EF56E6CE32377CDAEAE /* BluetoothIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE7DAECE69720F5929D9BF26 /* BluetoothIdentity.swift */; };
+		2AF9F77712F48A4E084AE21E /* BluetoothRFCOMMSocket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0653C9A69CDA949B6388EA4D /* BluetoothRFCOMMSocket.swift */; };
+		66F6D1FFB793D7C72C9986D7 /* BluetoothConnectionProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FB64E65E8A73979EF20332A /* BluetoothConnectionProvider.swift */; };
 		31366D3F2F4130750013911D /* NIOCore in Frameworks */ = {isa = PBXBuildFile; productRef = 31366D3E2F4130750013911D /* NIOCore */; };
 		31366D412F4130750013911D /* NIOPosix in Frameworks */ = {isa = PBXBuildFile; productRef = 31366D402F4130750013911D /* NIOPosix */; };
 		31366D432F4131470013911D /* NIOFoundationCompat in Frameworks */ = {isa = PBXBuildFile; productRef = 31366D422F4131470013911D /* NIOFoundationCompat */; };
@@ -114,6 +116,7 @@
 		31D69A8B2FA798100086225A /* VCardParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31D69A8A2FA798100086225A /* VCardParser.swift */; };
 		31DB2F072F3BE86300654096 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 31DB2F062F3BE86300654096 /* Sparkle */; };
 		31DB2F0F2F3CEE8D00654096 /* NIOSSL in Frameworks */ = {isa = PBXBuildFile; productRef = 31DB2F0E2F3CEE8D00654096 /* NIOSSL */; };
+		72581746019F2A8E95B76585 /* IOBluetooth.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D95F4D492C3657C5E4DE52BA /* IOBluetooth.framework */; };
 		31E059DD2F7044540019F4FE /* WaveSeekBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31E059DC2F7044540019F4FE /* WaveSeekBar.swift */; };
 		31E059DF2F7086EA0019F4FE /* MarqueeText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31E059DE2F7086EA0019F4FE /* MarqueeText.swift */; };
 		31E059E12F70B4DD0019F4FE /* VolumeBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31E059E02F70B4DD0019F4FE /* VolumeBar.swift */; };
@@ -347,6 +350,9 @@
 		7589E3C1388718B197D29C42 /* ConnectionPeerAddress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionPeerAddress.swift; sourceTree = "<group>"; };
 		D5EE06C5018E39AE4E0C432B /* BluetoothSocketDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BluetoothSocketDelegate.swift; sourceTree = "<group>"; };
 		DE7DAECE69720F5929D9BF26 /* BluetoothIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BluetoothIdentity.swift; sourceTree = "<group>"; };
+		0653C9A69CDA949B6388EA4D /* BluetoothRFCOMMSocket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BluetoothRFCOMMSocket.swift; sourceTree = "<group>"; };
+		4FB64E65E8A73979EF20332A /* BluetoothConnectionProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BluetoothConnectionProvider.swift; sourceTree = "<group>"; };
+		D95F4D492C3657C5E4DE52BA /* IOBluetooth.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = IOBluetooth.framework; path = System/Library/Frameworks/IOBluetooth.framework; sourceTree = SDKROOT; };
 		3152C3F22F353AFA005152CB /* Logger+Categories.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = "Logger+Categories.swift"; sourceTree = "<group>"; };
 		3152C3F42F353B1E005152CB /* Logger+Categories.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = "Logger+Categories.swift"; sourceTree = "<group>"; };
 		3152C3F72F368F7B005152CB /* Logger+Categories.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Logger+Categories.swift"; sourceTree = "<group>"; };
@@ -522,6 +528,7 @@
 				31366D432F4131470013911D /* NIOFoundationCompat in Frameworks */,
 				31DB2F0F2F3CEE8D00654096 /* NIOSSL in Frameworks */,
 				319320BC2F66402700A46DD9 /* MediaRemoteAdapter in Frameworks */,
+				72581746019F2A8E95B76585 /* IOBluetooth.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -662,6 +669,9 @@
 				7589E3C1388718B197D29C42 /* ConnectionPeerAddress.swift */,
 				D5EE06C5018E39AE4E0C432B /* BluetoothSocketDelegate.swift */,
 				DE7DAECE69720F5929D9BF26 /* BluetoothIdentity.swift */,
+				0653C9A69CDA949B6388EA4D /* BluetoothRFCOMMSocket.swift */,
+				4FB64E65E8A73979EF20332A /* BluetoothConnectionProvider.swift */,
+				D95F4D492C3657C5E4DE52BA /* IOBluetooth.framework */,
 			);
 			path = Bluetooth;
 			sourceTree = "<group>";
@@ -1417,6 +1427,8 @@
 				FC29DD7AE02589D12AC14894 /* ConnectionPeerAddress.swift in Sources */,
 				0FB790315C08F54D95DD35DD /* BluetoothSocketDelegate.swift in Sources */,
 				4F885EF56E6CE32377CDAEAE /* BluetoothIdentity.swift in Sources */,
+				2AF9F77712F48A4E084AE21E /* BluetoothRFCOMMSocket.swift in Sources */,
+				66F6D1FFB793D7C72C9986D7 /* BluetoothConnectionProvider.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
