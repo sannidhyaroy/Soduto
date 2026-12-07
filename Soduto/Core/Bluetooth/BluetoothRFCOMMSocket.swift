@@ -90,7 +90,7 @@ final class BluetoothRFCOMMSocket: NSObject, BluetoothSocketDelegate {
     }
 
     func bluetoothSocketClose() {
-        self.channel?.closeChannel()
+        self.channel?.close()
     }
 }
 

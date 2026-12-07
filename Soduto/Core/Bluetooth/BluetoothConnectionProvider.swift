@@ -128,7 +128,7 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
         self.incomingChannelNotification?.unregister()
         self.incomingChannelNotification = nil
 
-        self.publishedServiceRecord?.removeServiceRecord()
+        self.publishedServiceRecord?.remove()
         self.publishedServiceRecord = nil
 
         for connection in self.pendingConnections {
@@ -152,7 +152,7 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
     private func makeServiceUUID() -> IOBluetoothSDPUUID? {
         let uuidBytes = BluetoothConstants.serviceUUID.bluetoothWireBytes
         return uuidBytes.withUnsafeBytes { rawBuffer in
-            IOBluetoothSDPUUID(bytes: rawBuffer.baseAddress, length: UInt32(rawBuffer.count))
+            IOBluetoothSDPUUID(bytes: rawBuffer.baseAddress, length: rawBuffer.count)
         }
     }
 
@@ -178,16 +178,18 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
         let serviceDictionary: [String: Any] = [
             "0001 - ServiceClassIDList": [sdpUUID],
             "0100 - ServiceName": BluetoothConstants.serviceName,
-            // L2CAP, then RFCOMM with a placeholder channel - the OS assigns
-            // a real, free RFCOMM channel number on publish; read it back
-            // below via getRFCOMMChannelID(_:).
+            // L2CAP, then RFCOMM with a preferred channel - the OS assigns
+            // another one if it's in use; read the real number back below
+            // via getRFCOMMChannelID(_:). In IOBluetoothSDPDataElement's
+            // dictionary format a bare Data is a UUID, and the channel is a
+            // 1-byte unsigned integer (type 1, size 1).
             "0004 - ProtocolDescriptorList": [
-                [["UUID": "0100"]],
-                [["UUID": "0003"], ["RFCOMMChannel": 0]]
+                [Data([0x01, 0x00])],
+                [Data([0x00, 0x03]), ["DataElementType": 1, "DataElementSize": 1, "DataElementValue": 3]]
             ]
         ]
 
-        guard let serviceRecord = IOBluetoothSDPServiceRecord.publishedServiceRecord(with: serviceDictionary as NSDictionary) else {
+        guard let serviceRecord = IOBluetoothSDPServiceRecord.publishedServiceRecord(with: serviceDictionary) else {
             Logger.network.error("Bluetooth: failed to publish KDE Connect SDP service record")
             return
         }
@@ -238,7 +240,7 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
             eventLoopGroup: self.eventLoopGroup
         ) else {
             Logger.network.error("Bluetooth: failed to create connection for incoming channel")
-            channel.closeChannel()
+            channel.close()
             return
         }
 
@@ -302,7 +304,7 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
 
         guard status == kIOReturnSuccess, let device = device, let address = device.addressString else { return }
         guard let sdpUUID = self.makeServiceUUID() else { return }
-        guard let serviceRecord = device.getServiceRecord(forUUID: sdpUUID) else {
+        guard let serviceRecord = device.getServiceRecord(for: sdpUUID) else {
             // Paired, but not currently running KDE Connect's Bluetooth service.
             return
         }
