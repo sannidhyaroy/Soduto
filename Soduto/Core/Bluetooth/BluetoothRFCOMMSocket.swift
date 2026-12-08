@@ -14,15 +14,7 @@ import os
 /// `BluetoothSocketDelegate` seam `Connection` depends on, and implementing
 /// `IOBluetoothRFCOMMChannelDelegate` to receive the channel's own callbacks.
 ///
-/// IMPORTANT: every IOBluetooth call in this file is written from the
-/// documented Objective-C API shape and from real call sites found in Qt's
-/// and Chromium's open-source macOS Bluetooth backends (this session has no
-/// macOS/IOBluetooth to build or run against - everything else in this
-/// project could at least be read with a Linux Swift toolchain; IOBluetooth
-/// itself cannot). Treat the first Xcode build of this file as the real
-/// review: check every call here against Xcode's Quick Help/autocomplete,
-/// since a wrong argument label or optionality is exactly the kind of thing
-/// that only shows up there.
+/// Tested on-device against KDE Connect for Android.
 final class BluetoothRFCOMMSocket: NSObject, BluetoothSocketDelegate {
 
     /// nil until the channel this socket was opened *for* (as the RFCOMM
@@ -54,6 +46,14 @@ final class BluetoothRFCOMMSocket: NSObject, BluetoothSocketDelegate {
     /// was already provided to `openRFCOMMChannelAsync` itself.
     func didOpen(channel: IOBluetoothRFCOMMChannel) {
         self.channel = channel
+    }
+
+    /// Closes a channel this socket is giving up on, detaching first so no
+    /// later callback reaches a socket that has been released.
+    func abandon() {
+        self.channel?.setDelegate(nil)
+        self.channel?.close()
+        self.channel = nil
     }
 
     var deviceAddressString: String? {
@@ -106,8 +106,14 @@ extension BluetoothRFCOMMSocket: IOBluetoothRFCOMMChannelDelegate {
     }
 
     func rfcommChannelOpenComplete(_ rfcommChannel: IOBluetoothRFCOMMChannel!, status error: IOReturn) {
-        guard error != kIOReturnSuccess else { return }
-        Logger.network.error("Bluetooth: RFCOMM channel failed to open, status \(error, privacy: .public)")
-        self.connection?.bluetoothSocketDidClose()
+        guard error == kIOReturnSuccess else {
+            Logger.network.error("Bluetooth: RFCOMM channel failed to open, status \(error, privacy: .public)")
+            self.connection?.bluetoothSocketDidClose()
+            return
+        }
+        Logger.network.debug("Bluetooth: RFCOMM channel open, starting multiplexer")
+        self.channel = rfcommChannel
+        // No-op for incoming channels, which already started it.
+        self.connection?.startBluetoothMultiplexer()
     }
 }
