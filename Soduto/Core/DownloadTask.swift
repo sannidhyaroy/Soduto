@@ -82,7 +82,16 @@ public class DownloadTask {
     public private(set) var cancelRequested: Bool = false
     private var trustHandler: PayloadClientTrustHandler?
     private var lastProgressReportTime: Date = .distantPast
-    
+
+    /// Set for a payload arriving over a Bluetooth multiplexer channel instead
+    /// of a TLS socket: closes that channel. Cleared once called.
+    private var closeBluetoothChannel: (() -> Void)?
+    private let isBluetooth: Bool
+    private var isStarted = false
+    /// Bluetooth data that arrived before `start(withStream:)`.
+    private var pendingBluetoothData: [Data] = []
+    private var bluetoothChannelClosedBeforeStart = false
+
     // MARK: Init / Deinit
     
     /// Creates a download task.
@@ -123,8 +132,35 @@ public class DownloadTask {
         self.eventLoopGroup = eventLoopGroup
         self.writeQueue = writeQueue
         self.delegateQueue = delegateQueue
+        self.isBluetooth = false
     }
-    
+
+    /// Creates a download task for a payload the peer sends over a Bluetooth
+    /// multiplexer channel (named by the packet's `payloadTransferInfo.uuid`).
+    /// The owning connection feeds it with `handleBluetoothData(_:)` and
+    /// `handleBluetoothChannelClosed()`; `closeChannel` is called to stop the
+    /// transfer early.
+    init(
+        bluetoothPacket packet: DataPacket,
+        hostIdentity: SecIdentity,
+        eventLoopGroup: EventLoopGroup,
+        writeQueue: DispatchQueue,
+        delegateQueue: DispatchQueue = .main,
+        closeChannel: @escaping () -> Void
+    ) {
+        self.id = packet.id
+        self.payloadPort = 0
+        self.payloadSize = packet.payloadSize
+        self.peerHost = ""
+        self.hostIdentity = hostIdentity
+        self.expectedPeerCertificate = nil
+        self.eventLoopGroup = eventLoopGroup
+        self.writeQueue = writeQueue
+        self.delegateQueue = delegateQueue
+        self.isBluetooth = true
+        self.closeBluetoothChannel = closeChannel
+    }
+
     deinit {
         self.close()
     }
@@ -136,7 +172,21 @@ public class DownloadTask {
     /// - Parameter stream: The output stream to write data to.
     public func start(withStream stream: OutputStream) {
         self.stream = stream
-        
+
+        if self.isBluetooth {
+            self.isStarted = true
+            stream.open()
+            let pending = self.pendingBluetoothData
+            self.pendingBluetoothData = []
+            for data in pending {
+                self.handleDataReceived(data)
+            }
+            if self.bluetoothChannelClosedBeforeStart {
+                self.handleChannelInactive()
+            }
+            return
+        }
+
         do {
             try self.connect()
         } catch {
@@ -149,16 +199,53 @@ public class DownloadTask {
     public func cancel() {
         cancelRequested = true
         self.channel?.close(promise: nil)
+        if self.isBluetooth {
+            // Closing the channel reports back through handleBluetoothChannelClosed().
+            self.closeBluetoothChannelOnce()
+            if !self.isStarted {
+                self.downloadFinished(success: false)
+            }
+        }
     }
-    
+
     /// Closes the download task and releases resources.
     public func close() {
         guard !isClosed else { return }
         isClosed = true
-        
+
         self.delegate = nil
         self.channel?.close(promise: nil)
+        self.closeBluetoothChannelOnce()
         self.stream?.close()
+    }
+
+    // MARK: Bluetooth
+
+    /// Data that arrived on this payload's Bluetooth channel.
+    func handleBluetoothData(_ data: Data) {
+        guard !self.isClosed else { return }
+        guard self.isStarted else {
+            self.pendingBluetoothData.append(data)
+            return
+        }
+        self.handleDataReceived(data)
+    }
+
+    /// The peer closed this payload's Bluetooth channel (it does so once it has
+    /// sent everything), or the connection went away.
+    func handleBluetoothChannelClosed() {
+        self.closeBluetoothChannel = nil
+        guard self.isStarted || self.cancelRequested else {
+            self.bluetoothChannelClosedBeforeStart = true
+            return
+        }
+        self.handleChannelInactive()
+    }
+
+    private func closeBluetoothChannelOnce() {
+        let close = self.closeBluetoothChannel
+        self.closeBluetoothChannel = nil
+        close?()
     }
     
     // MARK: Private - Connection
@@ -264,6 +351,7 @@ public class DownloadTask {
         guard let stream = self.stream, stream.hasSpaceAvailable else {
             Logger.network.error("DownloadTask: stream not available for writing")
             self.channel?.close(promise: nil)
+            self.closeBluetoothChannelOnce()
             return
         }
         
@@ -367,6 +455,7 @@ public class DownloadTask {
         self.isClosed = true
         self.delegate = nil
         self.channel?.close(promise: nil)
+        self.closeBluetoothChannelOnce()
     }
 }
 
