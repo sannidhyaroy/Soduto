@@ -90,11 +90,13 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
     /// own `pendingConnections`).
     private var pendingConnections: Set<Connection> = []
 
-    /// Connections that finished the identity exchange and haven't closed yet.
-    /// Tracked so the periodic scan doesn't open a second connection to a
-    /// device it's already connected to - observed on-device, that second
+    /// Connections that finished the identity exchange, until they're seen
+    /// closed. Tracked so the periodic scan doesn't open a second connection
+    /// to a device it's already connected to - observed on-device, that second
     /// attempt to the same RFCOMM channel hangs, and cleaning it up closed
-    /// the working connection too.
+    /// the working connection too. Once open, `Device` takes over as the
+    /// connection's delegate, so the close never reaches this provider:
+    /// `pruneClosedConnections()` drops them instead.
     private var openConnections: Set<Connection> = []
 
     /// The RFCOMM socket wrapper backing each connection this provider owns,
@@ -296,7 +298,16 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
         }
     }
 
+    /// Forgets open connections that have since closed, along with their sockets.
+    private func pruneClosedConnections() {
+        for connection in self.openConnections where connection.state == .Closed {
+            self.openConnections.remove(connection)
+            self.sockets.removeValue(forKey: ObjectIdentifier(connection))
+        }
+    }
+
     private func hasConnection(toAddress address: String) -> Bool {
+        self.pruneClosedConnections()
         for connection in self.pendingConnections.union(self.openConnections) {
             if case .bluetooth(let connectionAddress, _) = connection.peerAddress, connectionAddress == address {
                 return true
