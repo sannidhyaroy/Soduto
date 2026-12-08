@@ -73,8 +73,7 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
     private let config: ConnectionConfiguration
     /// Bluetooth connections don't use NIO's networking stack at all (no
     /// sockets of their own), but `Connection` still stores an `EventLoopGroup`
-    /// for parity with the TCP path (payload transfer over Bluetooth will
-    /// need one once it's implemented) - owned here, one thread is plenty.
+    /// for parity with the TCP path - owned here, one thread is plenty.
     private let eventLoopGroup: MultiThreadedEventLoopGroup = MultiThreadedEventLoopGroup(numberOfThreads: 1)
 
     private var isStarted = false
