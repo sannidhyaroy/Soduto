@@ -154,7 +154,10 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
         self.publishedServiceRecord?.remove()
         self.publishedServiceRecord = nil
 
-        for connection in self.pendingConnections {
+        // Close every connection we own, not just ones still mid-handshake -
+        // otherwise a connection that's already open when Bluetooth is turned
+        // off leaks its RFCOMM channel and the device keeps showing as connected.
+        for connection in self.pendingConnections.union(self.openConnections) {
             connection.close()
         }
         self.pendingConnections.removeAll()

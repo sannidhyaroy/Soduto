@@ -175,6 +175,13 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
     /// framing, not packet-level framing).
     private var bluetoothIncomingBuffer = Data()
 
+    /// Bytes queued on the default channel via `multiplexer.write(_:toChannel:)`,
+    /// oldest first, tracked so `handleWriteComplete(tag:)` only fires once the
+    /// multiplexer has actually reported those bytes written (`didWriteBytes`) -
+    /// not as soon as they're merely queued, which the multiplexer may hold back
+    /// for a while if the peer hasn't granted write credit yet.
+    private var bluetoothDefaultChannelPendingWrites: [(tag: Int, remainingBytes: Int)] = []
+
     /// Guards `sendBluetoothIdentity()` against being called more than once.
     private var hasSentBluetoothIdentity = false
 
@@ -1180,6 +1187,9 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
     fileprivate func handleChannelInactive() {
         self.state = .Closed
         _ = self.discardUnsentPackets(silently: true)
+        // Nothing will ever drain these now; discardUnsentPackets already
+        // finalized their packetsSending entries as unsent.
+        self.bluetoothDefaultChannelPendingWrites.removeAll()
     }
 
     // MARK: Public - Bluetooth transport
@@ -1259,8 +1269,13 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
             self.packetsSending.append(info)
             self.packetsSendingLock.unlock()
 
+            // Queueing into the multiplexer doesn't mean the bytes reached the
+            // peer - it may hold them back for a while waiting on write credit.
+            // Wait for didWriteBytes (routed to handleBluetoothDefaultChannelWriteProgress
+            // below) before reporting this packet sent, the same way the TCP
+            // path below waits for writeAndFlush's own completion.
+            self.bluetoothDefaultChannelPendingWrites.append((tag: Int(packet.id), remainingBytes: data.count))
             multiplexer.write(data, toChannel: BluetoothConstants.defaultChannelUUID)
-            self.handleWriteComplete(tag: Int(packet.id))
             return true
         }
 
@@ -1423,6 +1438,25 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
         self.bluetoothUploads[channelId]?.didWrite(amount)
     }
 
+    /// The multiplexer actually wrote `amount` bytes of the default channel's
+    /// queued data to the peer. Drains that many bytes off the front of
+    /// `bluetoothDefaultChannelPendingWrites` (oldest first, matching the order
+    /// bytes were queued in), firing `handleWriteComplete` for each packet
+    /// whose bytes have now fully gone out.
+    fileprivate func handleBluetoothDefaultChannelWriteProgress(_ amount: Int) {
+        var remaining = amount
+        while remaining > 0, !self.bluetoothDefaultChannelPendingWrites.isEmpty {
+            if self.bluetoothDefaultChannelPendingWrites[0].remainingBytes <= remaining {
+                let entry = self.bluetoothDefaultChannelPendingWrites.removeFirst()
+                remaining -= entry.remainingBytes
+                self.handleWriteComplete(tag: entry.tag)
+            } else {
+                self.bluetoothDefaultChannelPendingWrites[0].remainingBytes -= remaining
+                remaining = 0
+            }
+        }
+    }
+
     private func finalizeSending(packet: DataPacket, completionHandler: SendingCompletionHandler?, packetSent: Bool, payloadSent: Bool) {
         DispatchQueue.main.async { [weak self] in
             completionHandler?(packetSent, payloadSent)
@@ -1570,8 +1604,11 @@ private final class BluetoothMultiplexerHandler: ConnectionMultiplexerDelegate {
     }
 
     func multiplexer(_ multiplexer: ConnectionMultiplexer, channel channelId: UUID, didWriteBytes amount: Int) {
-        guard channelId != BluetoothConstants.defaultChannelUUID else { return }
-        connection?.handleBluetoothPayloadChannelWrite(amount, channelId: channelId)
+        if channelId == BluetoothConstants.defaultChannelUUID {
+            connection?.handleBluetoothDefaultChannelWriteProgress(amount)
+        } else {
+            connection?.handleBluetoothPayloadChannelWrite(amount, channelId: channelId)
+        }
     }
 }
 
