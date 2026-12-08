@@ -10,7 +10,6 @@ import Cocoa
 import Foundation
 import os
 import UserNotifications
-import Sparkle
 import MediaPlayer
 
 @NSApplicationMain
@@ -18,7 +17,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, DeviceManagerDelegate {
     
     var validDevices: [Device] = []
     @IBOutlet weak var statusBarMenuController: StatusBarMenuController!
-    @IBOutlet weak var checkForUpdatesMenuItem: NSMenuItem!
     var welcomeWindowController: WelcomeWindowController?
     
     let config = Configuration()
@@ -53,10 +51,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, DeviceManagerDelegate {
         self.statusBarMenuController.serviceManager = self.serviceManager
         self.statusBarMenuController.config = self.config
         self.deviceManager.delegate = self
-        
-        self.checkForUpdatesMenuItem.target = updateManager.updaterController
-        self.checkForUpdatesMenuItem.action = #selector(SPUStandardUpdaterController.checkForUpdates(_:))
-        
+
         self.serviceManager.add(service: NotificationsService())
         self.serviceManager.add(service: ClipboardService())
         self.serviceManager.add(service: SftpService())

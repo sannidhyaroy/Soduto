@@ -14,7 +14,6 @@
         <customObject id="-3" userLabel="Application" customClass="NSObject"/>
         <customObject id="Voe-Tx-rLC" customClass="AppDelegate" customModule="Soduto" customModuleProvider="target">
             <connections>
-                <outlet property="checkForUpdatesMenuItem" destination="zow-ql-WNV" id="HmR-Ch-c5g"/>
                 <outlet property="statusBarMenuController" destination="vQj-dd-GoX" id="7Z5-SX-5qh"/>
             </connections>
         </customObject>
@@ -39,7 +38,6 @@
                     </connections>
                 </menuItem>
                 <menuItem isSeparatorItem="YES" id="Zv9-hp-heD"/>
-                <menuItem title="Check for Updates" keyEquivalent="u" id="zow-ql-WNV"/>
                 <menuItem title="Dashboard" keyEquivalent="d" id="aDl-yH-XuU">
                     <connections>
                         <action selector="openDashboard:" target="vQj-dd-GoX" id="rR2-vZ-ooO"/>
@@ -51,12 +49,6 @@
                     </connections>
                 </menuItem>
                 <menuItem isSeparatorItem="YES" id="NAb-Li-52a"/>
-                <menuItem title="About" id="sNE-CC-2Jm">
-                    <modifierMask key="keyEquivalentModifierMask"/>
-                    <connections>
-                        <action selector="showAboutWindow:" target="vQj-dd-GoX" id="Z8y-Zi-KJK"/>
-                    </connections>
-                </menuItem>
                 <menuItem title="Quit" keyEquivalent="q" id="LmP-mI-dDc" userLabel="Quit">
                     <connections>
                         <action selector="quit:" target="vQj-dd-GoX" id="tJd-Y3-QP5"/>

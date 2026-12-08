@@ -29,17 +29,22 @@ struct DeviceHeaderView: View {
                     .font(.title2.weight(.semibold))
                 
                 HStack(spacing: 8) {
+                    // Which transport is actually carrying Soduto's connection to this
+                    // device right now - distinct from the cellular-signal badge below,
+                    // which reports the phone's own network, not how we're reaching it.
+                    transportBadge
+
                     // Connectivity badge (cellular if available, otherwise WiFi/disconnected)
                     if let connectivityImage = connectivityReportService?.statusBarImage(for: device.device) {
                         Image(nsImage: connectivityImage)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
                             .frame(height: 13)
-                    } else {
-                        let label = device.isReachable ? "Connected" : (device.lastSeenDate.map { "Last seen \(shortTime($0))" } ?? "Disconnected")
-                        Label(label, systemImage: device.isReachable ? "wifi" : "wifi.slash")
+                    } else if !device.isReachable {
+                        let label = device.lastSeenDate.map { "Last seen \(shortTime($0))" } ?? "Disconnected"
+                        Label(label, systemImage: "wifi.slash")
                             .font(.caption)
-                            .foregroundStyle(device.isReachable ? Color.green : Color.secondary)
+                            .foregroundStyle(Color.secondary)
                     }
                     
                     // Battery badge
@@ -64,7 +69,28 @@ struct DeviceHeaderView: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 16)
     }
-    
+
+    /// Icon showing whether Soduto is currently talking to this device over
+    /// Wi-Fi or Bluetooth. Nothing shown while disconnected - the "Disconnected"/
+    /// "Last seen" label above already covers that case.
+    @ViewBuilder
+    private var transportBadge: some View {
+        switch device.device.connectionTransport {
+        case .wifi:
+            Image(systemName: "wifi")
+                .font(.caption)
+                .foregroundStyle(Color.green)
+                .help("Connected over Wi-Fi")
+        case .bluetooth:
+            Image(systemName: "bluetooth")
+                .font(.caption)
+                .foregroundStyle(Color.blue)
+                .help("Connected over Bluetooth")
+        case .none:
+            EmptyView()
+        }
+    }
+
     // MARK: - Helpers
     
     private static let timeFormatter: DateFormatter = {
