@@ -511,6 +511,15 @@ public class Device: ConnectionDelegate, ConnectionPairingDelegate, Pairable, Cu
     
     /// Choose a connection most appropriate for sending packets. Connection may be chosen
     /// according its availability, reliability, speed, etc.
+    /// Whether the device is currently connected over the network (Wi-Fi/LAN),
+    /// as opposed to only over Bluetooth or not at all.
+    public var hasNetworkConnection: Bool {
+        return self.connections.contains { connection in
+            if case .ip = connection.peerAddress { return true }
+            return false
+        }
+    }
+
     private func connectionForSending() -> Connection? {
         for connection in self.connections {
             if connection.pairingStatus == .Paired {

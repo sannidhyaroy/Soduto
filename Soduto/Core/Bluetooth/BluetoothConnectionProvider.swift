@@ -113,6 +113,11 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
     /// and its RFCOMM channel may belong to a listener that no longer exists.
     private var sdpQueryStartTimes: [String: Date] = [:]
 
+    /// KDE Connect device id last seen at each Bluetooth address, so scans can
+    /// skip a device the delegate doesn't need a connection to (e.g. one
+    /// already connected over Wi-Fi) without opening a channel to find out.
+    private var deviceIdsByAddress: [String: String] = [:]
+
     public init(config: ConnectionConfiguration) {
         self.config = config
         super.init()
@@ -273,6 +278,11 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
             guard let address = device.addressString else { continue }
             guard !self.addressesInProgress.contains(address) else { continue }
             guard !self.hasConnection(toAddress: address) else { continue }
+            if let deviceId = self.deviceIdsByAddress[address],
+               let delegate = self.delegate,
+               !delegate.isNewConnectionNeeded(byBluetoothProvider: self, deviceId: deviceId) {
+                continue
+            }
 
             self.addressesInProgress.insert(address)
             self.sdpQueryStartTimes[address] = Date()
@@ -447,6 +457,9 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
         guard let deviceId = try? connection.identity?.getDeviceId() else {
             connection.close()
             return
+        }
+        if case .bluetooth(let address, _) = connection.peerAddress {
+            self.deviceIdsByAddress[address] = deviceId
         }
         guard self.delegate?.isNewConnectionNeeded(byBluetoothProvider: self, deviceId: deviceId) ?? true else {
             Logger.network.debug("Bluetooth: connection to \(deviceId, privacy: .public) not needed, closing")

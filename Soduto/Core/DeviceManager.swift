@@ -85,7 +85,12 @@ public class DeviceManager: ConnectionProviderDelegate, BluetoothConnectionProvi
     // MARK: ConnectionProviderDelegate
 
     public func isNewConnectionNeeded(byProvider provider: ConnectionProvider, deviceId: Device.Id) -> Bool {
-        return self.isNewConnectionNeeded(forDeviceId: deviceId)
+        if self.isNewConnectionNeeded(forDeviceId: deviceId) { return true }
+        // Prefer Wi-Fi: a device connected only over Bluetooth still takes a
+        // network connection, which then replaces the Bluetooth one (see
+        // Device.addConnection(_:)).
+        guard deviceId != self.config.hostDeviceId, let device = self.devices[deviceId] else { return false }
+        return !device.hasNetworkConnection
     }
 
     public func connectionProvider(_ provider: ConnectionProvider, probeConnectionsFor deviceId: Device.Id) {
@@ -101,6 +106,7 @@ public class DeviceManager: ConnectionProviderDelegate, BluetoothConnectionProvi
     // MARK: BluetoothConnectionProviderDelegate
 
     public func isNewConnectionNeeded(byBluetoothProvider provider: BluetoothConnectionProvider, deviceId: Device.Id) -> Bool {
+        // Bluetooth is only a fallback: never added next to an existing connection.
         return self.isNewConnectionNeeded(forDeviceId: deviceId)
     }
 
