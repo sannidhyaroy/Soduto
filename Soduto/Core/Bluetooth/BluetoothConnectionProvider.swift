@@ -35,15 +35,11 @@ public protocol BluetoothConnectionProviderDelegate: AnyObject {
 /// leans on as a stand-in for TLS, so this provider only ever looks at
 /// `IOBluetoothDevice.pairedDevices()`, never general nearby-device discovery.
 ///
-/// IMPORTANT: this file could not be compiled or run anywhere in the session
-/// that wrote it - there is no macOS/IOBluetooth outside Xcode, and this
-/// session runs on Linux. Every IOBluetooth call here is written from the
-/// documented Objective-C API shape, cross-checked where possible against
-/// real call sites in Qt's and Chromium's open-source macOS Bluetooth
-/// backends, but none of it has actually built. A handful of specific things
-/// are flagged inline as needing on-device confirmation; a first Xcode build
-/// of this file is the real review, more so than for any other part of this
-/// Bluetooth support.
+/// Tested on-device against KDE Connect for Android: discovery, connecting,
+/// pairing (initiated from the phone) and packet exchange all work. Pairing
+/// requested from the Mac right as a connection opens races KDE Connect's
+/// automatic "pair: false" for an unpaired peer, so nothing here requests
+/// pairing on its own.
 public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
 
     /// How often already-paired devices are re-scanned for the KDE Connect
@@ -52,6 +48,15 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
     /// the only option, there's no push notification for "a paired device
     /// started advertising a service").
     private static let scanInterval: TimeInterval = 15.0
+
+    /// How long to wait for `sdpQueryComplete(_:status:)` before reading the
+    /// device's service records anyway. Shorter than `scanInterval`, so a
+    /// query is always resolved before the next scan.
+    private static let sdpQueryTimeout: TimeInterval = 10.0
+
+    /// How long an outgoing attempt may take to open its channel and finish
+    /// the identity exchange before it is dropped.
+    private static let connectTimeout: TimeInterval = 20.0
 
     public weak var delegate: BluetoothConnectionProviderDelegate?
 
@@ -85,6 +90,13 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
     /// own `pendingConnections`).
     private var pendingConnections: Set<Connection> = []
 
+    /// Connections that finished the identity exchange and haven't closed yet.
+    /// Tracked so the periodic scan doesn't open a second connection to a
+    /// device it's already connected to - observed on-device, that second
+    /// attempt to the same RFCOMM channel hangs, and cleaning it up closed
+    /// the working connection too.
+    private var openConnections: Set<Connection> = []
+
     /// The RFCOMM socket wrapper backing each connection this provider owns,
     /// keyed by the connection's identity (Connection has no simpler key).
     /// Keeping this alive here is what keeps `BluetoothRFCOMMSocket` itself
@@ -94,6 +106,11 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
     /// Addresses with an SDP query or RFCOMM open already in flight, so the
     /// periodic scan doesn't pile up duplicate attempts to the same device.
     private var addressesInProgress: Set<String> = []
+
+    /// When the latest SDP query to each address was started. A service
+    /// record macOS last updated before this is cached from an earlier query,
+    /// and its RFCOMM channel may belong to a listener that no longer exists.
+    private var sdpQueryStartTimes: [String: Date] = [:]
 
     public init(config: ConnectionConfiguration) {
         self.config = config
@@ -135,8 +152,10 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
             connection.close()
         }
         self.pendingConnections.removeAll()
+        self.openConnections.removeAll()
         self.sockets.removeAll()
         self.addressesInProgress.removeAll()
+        self.sdpQueryStartTimes.removeAll()
     }
 
     // MARK: - Advertising (acceptor side)
@@ -144,11 +163,6 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
     /// Builds the KDE Connect service's `IOBluetoothSDPUUID` from
     /// `BluetoothConstants.serviceUUID`'s raw 16 bytes (the same wire-order
     /// bytes `ConnectionMultiplexer` uses for its own channel UUIDs).
-    ///
-    /// NEEDS ON-DEVICE CONFIRMATION: `IOBluetoothSDPUUID(bytes:length:)`'s
-    /// exact Swift parameter labels/types (this is bridged from the
-    /// Objective-C class factory method `+uuidWithBytes:length:`, which
-    /// Swift may import under a different initializer shape).
     private func makeServiceUUID() -> IOBluetoothSDPUUID? {
         let uuidBytes = BluetoothConstants.serviceUUID.bluetoothWireBytes
         return uuidBytes.withUnsafeBytes { rawBuffer in
@@ -157,18 +171,9 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
     }
 
     /// Publishes an SDP service record advertising the KDE Connect RFCOMM
-    /// service, so other paired devices can find us. The dictionary shape
-    /// here (string keys like "0001 - ServiceClassIDList") is the classic
-    /// IOBluetooth SDP-record format used by `publishedServiceRecord(with:)`.
-    ///
-    /// NEEDS ON-DEVICE CONFIRMATION: this exact dictionary shape, and the
-    /// Swift name `publishedServiceRecord(with:)` itself - the Objective-C
-    /// selector is `+publishedServiceRecordWithDictionary:`, which Swift may
-    /// import as `publishedServiceRecord(withDictionary:)` instead. Both the
-    /// dictionary shape and this name are written from memory of the
-    /// long-standing, widely-mirrored IOBluetooth SDP-record pattern (going
-    /// back to Apple's old Bluetooth Serial Port sample code), not from a
-    /// source read in this session.
+    /// service, so other paired devices can find us. Attribute keys start
+    /// with the hex attribute ID; values follow `IOBluetoothSDPDataElement`'s
+    /// dictionary format.
     private func publishService() {
         guard let sdpUUID = self.makeServiceUUID() else {
             Logger.network.error("Bluetooth: failed to build service UUID for SDP record")
@@ -260,10 +265,6 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
     /// Re-scans already-paired devices, performing an SDP query against each
     /// one we're not already talking to or querying, to see if any of them
     /// are running KDE Connect's Bluetooth service right now.
-    ///
-    /// NEEDS ON-DEVICE CONFIRMATION: `IOBluetoothDevice.pairedDevices()` - a
-    /// long-standing, stable classic-Bluetooth API, but not one this session
-    /// found a real call site for to double-check against.
     private func scanPairedDevices() {
         guard let pairedDevices = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] else { return }
 
@@ -273,12 +274,30 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
             guard !self.hasConnection(toAddress: address) else { continue }
 
             self.addressesInProgress.insert(address)
-            device.performSDPQuery(self)
+            self.sdpQueryStartTimes[address] = Date()
+            let result: IOReturn
+            if let sdpUUID = self.makeServiceUUID() {
+                result = device.performSDPQuery(self, uuids: [sdpUUID])
+            } else {
+                result = device.performSDPQuery(self)
+            }
+            guard result == kIOReturnSuccess else {
+                Logger.network.debug("Bluetooth: SDP query to \(address, privacy: .public) failed to start, status \(result, privacy: .public)")
+                self.addressesInProgress.remove(address)
+                continue
+            }
+
+            // macOS doesn't always call back (it logs "This currently won't
+            // trigger SDP delegate"), which would leave the address stuck.
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.sdpQueryTimeout) { [weak self] in
+                guard let self = self, self.addressesInProgress.remove(address) != nil else { return }
+                self.connectIfServiceAdvertised(by: device)
+            }
         }
     }
 
     private func hasConnection(toAddress address: String) -> Bool {
-        for connection in self.pendingConnections {
+        for connection in self.pendingConnections.union(self.openConnections) {
             if case .bluetooth(let connectionAddress, _) = connection.peerAddress, connectionAddress == address {
                 return true
             }
@@ -289,23 +308,36 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
     /// IOBluetoothDevice's informal SDP-query-completion callback: called
     /// back on whatever object `performSDPQuery(_:)` was given, if (and only
     /// if) that object implements this exact selector - there is no formal
-    /// Swift protocol to conform to.
-    ///
-    /// NEEDS ON-DEVICE CONFIRMATION: the selector name/signature itself
-    /// (`sdpQueryComplete(_:status:)`), and in turn whether this gets called
-    /// at all - if IOBluetoothDevice expects a different selector, this
-    /// silently never fires rather than failing to build.
+    /// Swift protocol to conform to. On current macOS this often never fires
+    /// (macOS logs "This currently won't trigger SDP delegate"), so
+    /// `scanPairedDevices()` falls back to a timeout.
     @objc fileprivate func sdpQueryComplete(_ device: IOBluetoothDevice!, status: IOReturn) {
-        defer {
-            if let address = device?.addressString {
-                self.addressesInProgress.remove(address)
-            }
-        }
+        // Ignore a callback arriving after the timeout already handled it.
+        guard let device = device, let address = device.addressString,
+              self.addressesInProgress.remove(address) != nil else { return }
+        guard status == kIOReturnSuccess else { return }
+        self.connectIfServiceAdvertised(by: device)
+    }
 
-        guard status == kIOReturnSuccess, let device = device, let address = device.addressString else { return }
+    /// Opens a connection if the device's service records, refreshed by the
+    /// latest SDP query, include KDE Connect's service.
+    private func connectIfServiceAdvertised(by device: IOBluetoothDevice) {
+        guard self.isStarted, let address = device.addressString else { return }
+        guard !self.hasConnection(toAddress: address) else { return }
         guard let sdpUUID = self.makeServiceUUID() else { return }
         guard let serviceRecord = device.getServiceRecord(for: sdpUUID) else {
             // Paired, but not currently running KDE Connect's Bluetooth service.
+            return
+        }
+
+        // Don't trust a record the latest query didn't refresh: KDE Connect
+        // re-creates its listener on a new RFCOMM channel when it restarts,
+        // and connecting to the old channel either fails or reaches a socket
+        // nothing reads from anymore.
+        guard let lastUpdate = device.getLastServicesUpdate(),
+              let queryStart = self.sdpQueryStartTimes[address],
+              lastUpdate >= queryStart else {
+            Logger.network.debug("Bluetooth: KDE Connect service record for \(address, privacy: .public) wasn't refreshed by the latest SDP query, skipping")
             return
         }
 
@@ -339,7 +371,8 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
         connection.bluetoothSocketDelegate = socket
         self.sockets[ObjectIdentifier(connection)] = socket
         self.pendingConnections.insert(connection)
-        connection.startBluetoothMultiplexer()
+        // The multiplexer isn't started here: it sends as soon as it starts,
+        // so the socket starts it once the channel has finished opening.
 
         var channel: IOBluetoothRFCOMMChannel?
         let result = device.openRFCOMMChannelAsync(&channel, withChannelID: channelID, delegate: socket)
@@ -350,6 +383,18 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
             return
         }
         socket.didOpen(channel: openedChannel)
+
+        // A failed open isn't always reported back (macOS can log "Failed to
+        // open RFCOMM channel" and never call the delegate), which would leave
+        // the attempt pending and stop later scans from retrying the device.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.connectTimeout) { [weak self, weak connection] in
+            guard let self = self, let connection = connection,
+                  connection.state == .Initializing,
+                  self.pendingConnections.remove(connection) != nil else { return }
+            Logger.network.debug("Bluetooth: connection attempt to \(address, privacy: .public) timed out")
+            self.sockets.removeValue(forKey: ObjectIdentifier(connection))?.abandon()
+            connection.bluetoothSocketDidClose()
+        }
     }
 
     // MARK: - ConnectionDelegate
@@ -358,10 +403,12 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
         switch state {
         case .Open:
             self.pendingConnections.remove(connection)
+            self.openConnections.insert(connection)
             connection.readPackets()
             self.delegate?.bluetoothConnectionProvider(self, didCreateConnection: connection)
         case .Closed:
             self.pendingConnections.remove(connection)
+            self.openConnections.remove(connection)
             self.sockets.removeValue(forKey: ObjectIdentifier(connection))
         case .Initializing:
             break
