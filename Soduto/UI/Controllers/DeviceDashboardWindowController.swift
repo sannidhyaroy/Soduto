@@ -21,14 +21,22 @@ final class DeviceDashboardWindowController: NSWindowController, NSWindowDelegat
          systemVolumeService: SystemVolumeService?,
          batteryService: BatteryService?,
          connectivityReportService: ConnectivityReportService?,
-         lockService: LockService?) {
+         lockService: LockService?,
+         smsService: SMSService? = nil,
+         contactsService: ContactsService? = nil,
+         remoteControlService: RemoteControlService? = nil,
+         notificationsService: NotificationsService? = nil) {
         let model = DeviceDashboardModel(
             deviceDataSource: deviceDataSource,
             mediaPlayerService: mediaPlayerService,
             systemVolumeService: systemVolumeService,
             batteryService: batteryService,
             connectivityReportService: connectivityReportService,
-            lockService: lockService
+            lockService: lockService,
+            smsService: smsService,
+            contactsService: contactsService,
+            remoteControlService: remoteControlService,
+            notificationsService: notificationsService
         )
         self.model = model
         
@@ -101,5 +109,14 @@ final class DeviceDashboardWindowController: NSWindowController, NSWindowDelegat
     
     func refreshDeviceList() {
         model.refreshDeviceList()
+    }
+
+    /// Shows the dashboard, if needed, selecting a device and jumping to one
+    /// of its sections (Messages, Remote Control, …). Lets service actions
+    /// that used to open a standalone window instead bring that device's
+    /// page to the front in this single window.
+    func select(deviceId: Device.Id, section: DashboardSection) {
+        model.select(deviceId: deviceId, section: section)
+        show()
     }
 }

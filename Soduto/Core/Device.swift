@@ -215,8 +215,9 @@ public class Device: ConnectionDelegate, ConnectionPairingDelegate, Pairable, Cu
         
         self.updatePairingStatus()
         self.updateReachabilityStatus()
+        NotificationCenter.default.post(name: Device.connectionTransportDidChangeNotification, object: self)
     }
-    
+
     /// Register handler for incoming data packets. Most common handler would be Service instances
     public func addDataPacketHandler(_ handler: DeviceDataPacketHandler) {
         self.packetHandlers.append(handler)
@@ -293,6 +294,7 @@ public class Device: ConnectionDelegate, ConnectionPairingDelegate, Pairable, Cu
                 let connection = self.connections.remove(at: index)
                 self.reclaimUnsentPackets(from: connection)
                 self.updateReachabilityStatus()
+                NotificationCenter.default.post(name: Device.connectionTransportDidChangeNotification, object: self)
             }
             else if let index = self.lingeringConnections.firstIndex(of: connection) {
                 if connection.hasActiveUploadTasks {
@@ -509,8 +511,6 @@ public class Device: ConnectionDelegate, ConnectionPairingDelegate, Pairable, Cu
         return bestConnection
     }
     
-    /// Choose a connection most appropriate for sending packets. Connection may be chosen
-    /// according its availability, reliability, speed, etc.
     /// Whether the device is currently connected over the network (Wi-Fi/LAN),
     /// as opposed to only over Bluetooth or not at all.
     public var hasNetworkConnection: Bool {
@@ -520,6 +520,35 @@ public class Device: ConnectionDelegate, ConnectionPairingDelegate, Pairable, Cu
         }
     }
 
+    /// Which transport is currently carrying traffic to this device, for
+    /// display (e.g. the dashboard's connection indicator). Wi-Fi always wins
+    /// when both are present, matching `DeviceManager`'s own preference.
+    public enum ConnectionTransport {
+        case none
+        case wifi
+        case bluetooth
+    }
+
+    /// Posted (with `object: self`) whenever which transport carries this
+    /// device's traffic may have changed (a connection was added or closed) -
+    /// `isReachable`'s own notification only fires on true/false transitions,
+    /// so a Bluetooth → Wi-Fi handover (which stays reachable the whole time)
+    /// wouldn't otherwise tell anyone to re-check `connectionTransport`.
+    public static let connectionTransportDidChangeNotification = Notification.Name("Device.connectionTransportDidChange")
+
+    public var connectionTransport: ConnectionTransport {
+        var sawBluetooth = false
+        for connection in self.connections {
+            switch connection.peerAddress {
+            case .ip: return .wifi
+            case .bluetooth: sawBluetooth = true
+            }
+        }
+        return sawBluetooth ? .bluetooth : .none
+    }
+
+    /// Choose a connection most appropriate for sending packets. Connection may be chosen
+    /// according its availability, reliability, speed, etc.
     private func connectionForSending() -> Connection? {
         for connection in self.connections {
             if connection.pairingStatus == .Paired {

@@ -157,6 +157,26 @@
                                     <action selector="deviceTypeAction:" target="DvB-YZ-h1x" id="8zP-va-MSG"/>
                                 </connections>
                             </popUpButton>
+                            <button toolTip="Check for app updates now" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="Upd-01-Btn" userLabel="Check for Updates">
+                                <rect key="frame" x="18" y="10" width="150" height="24"/>
+                                <buttonCell key="cell" type="push" title="Check for Updates…" bezelStyle="rounded" alignment="center" borderStyle="border" imageScaling="proportionallyDown" controlSize="small" inset="2" id="Upd-02-Cel">
+                                    <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                                    <font key="font" metaFont="smallSystem"/>
+                                </buttonCell>
+                                <connections>
+                                    <action selector="checkForUpdates:" target="DvB-YZ-h1x" id="Upd-03-Act"/>
+                                </connections>
+                            </button>
+                            <button toolTip="About Soduto" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="Abt-01-Btn" userLabel="About">
+                                <rect key="frame" x="176" y="10" width="90" height="24"/>
+                                <buttonCell key="cell" type="push" title="About" bezelStyle="rounded" alignment="center" borderStyle="border" imageScaling="proportionallyDown" controlSize="small" inset="2" id="Abt-02-Cel">
+                                    <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                                    <font key="font" metaFont="smallSystem"/>
+                                </buttonCell>
+                                <connections>
+                                    <action selector="showAboutWindow:" target="DvB-YZ-h1x" id="Abt-03-Act"/>
+                                </connections>
+                            </button>
                         </subviews>
                         <constraints>
                             <constraint firstItem="c5D-ye-GR9" firstAttribute="leading" secondItem="4Sw-sK-E8z" secondAttribute="leading" id="00d-6A-Mbr"/>
@@ -173,7 +193,11 @@
                             <constraint firstItem="1St-dx-ejH" firstAttribute="leading" relation="greaterThanOrEqual" secondItem="5yr-UB-BDO" secondAttribute="trailing" constant="8" symbolic="YES" id="SBp-kc-wPZ"/>
                             <constraint firstItem="Nu6-PX-g25" firstAttribute="top" secondItem="gnx-Qc-teH" secondAttribute="top" constant="40" id="ZKF-dG-sIu"/>
                             <constraint firstItem="4Sw-sK-E8z" firstAttribute="top" secondItem="C5M-Oh-OEn" secondAttribute="bottom" constant="8" id="agz-0S-IZ3"/>
-                            <constraint firstAttribute="bottom" secondItem="5yr-UB-BDO" secondAttribute="bottom" constant="40" id="b7t-un-KxW"/>
+                            <constraint firstAttribute="bottom" secondItem="Upd-01-Btn" secondAttribute="bottom" constant="16" id="b7t-un-KxW"/>
+                            <constraint firstItem="Upd-01-Btn" firstAttribute="top" secondItem="5yr-UB-BDO" secondAttribute="bottom" constant="12" id="Upd-04-Top"/>
+                            <constraint firstItem="Upd-01-Btn" firstAttribute="leading" secondItem="4Sw-sK-E8z" secondAttribute="leading" id="Upd-05-Led"/>
+                            <constraint firstItem="Abt-01-Btn" firstAttribute="leading" secondItem="Upd-01-Btn" secondAttribute="trailing" constant="8" id="Abt-04-Led"/>
+                            <constraint firstItem="Abt-01-Btn" firstAttribute="centerY" secondItem="Upd-01-Btn" secondAttribute="centerY" id="Abt-05-CY"/>
                             <constraint firstItem="c5D-ye-GR9" firstAttribute="centerY" secondItem="5yr-UB-BDO" secondAttribute="centerY" id="d2Y-SC-RxZ"/>
                             <constraint firstItem="c5D-ye-GR9" firstAttribute="top" secondItem="Blu-06-Lbl" secondAttribute="bottom" constant="10" id="fMh-9p-RKp"/>
                             <constraint firstItem="Blu-01-Chk" firstAttribute="top" secondItem="4Sw-sK-E8z" secondAttribute="bottom" constant="8" id="Blu-04-Top"/>

@@ -50,11 +50,29 @@ private struct DeviceSidebarRow: View {
             }
             
             Spacer()
-            
+
+            transportIcon
+
             Circle()
                 .fill(device.isReachable ? Color.green : Color.secondary.opacity(0.4))
                 .frame(width: 8, height: 8)
         }
         .padding(.vertical, 2)
+    }
+
+    @ViewBuilder
+    private var transportIcon: some View {
+        switch device.device.connectionTransport {
+        case .wifi:
+            Image(systemName: "wifi")
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+        case .bluetooth:
+            Image(systemName: "bluetooth")
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+        case .none:
+            EmptyView()
+        }
     }
 }

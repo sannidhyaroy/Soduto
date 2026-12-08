@@ -52,7 +52,7 @@ import UserNotifications
 ///
 /// Notification synchronization is best-effort and prioritizes local UI consistency.
 /// Due to KDE Connect protocol limitations, some remote notifications may not be mirrored.
-public class NotificationsService: Service, DownloadTaskDelegate, UserNotificationActionHandler {
+public class NotificationsService: Service, DownloadTaskDelegate, UserNotificationActionHandler, ObservableObject {
     
     // MARK: Types
     
@@ -372,6 +372,56 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
     
     private let iconState = IconStateManager()
     private let state = NotificationStateManager()
+
+    /// A read-only log of received notifications per device, for the Dashboard's
+    /// Notifications section - `showNotification(for:from:)` is otherwise fire-and-
+    /// forget straight to `UNUserNotificationCenter`, with nothing kept around to
+    /// show a history of what arrived. Session-only (not persisted to disk), capped
+    /// per device, and (like `cleanup(for:)`) not cleared on disconnect.
+    @MainActor
+    @Published public private(set) var history: [Device.Id: [NotificationRecord]] = [:]
+
+    private static let maxHistoryPerDevice = 200
+
+    /// Whether a device can send notifications at all, for the dashboard's
+    /// Notifications tab to decide whether to show itself for this device.
+    public static func deviceSupportsNotifications(_ device: Device) -> Bool {
+        return device.incomingCapabilities.contains(DataPacket.notificationPacketType)
+    }
+
+    public struct NotificationRecord: Identifiable {
+        /// The KDE Connect notification id - stable across updates to the same
+        /// notification, so a later update replaces its entry instead of duplicating it.
+        public let id: String
+        public let appName: String
+        public let title: String
+        public let body: String
+        public let timestamp: Date
+        public let iconURL: URL?
+        public let isCancelable: Bool
+        public let isRepliable: Bool
+    }
+
+    @MainActor
+    private func recordHistory(_ record: NotificationRecord, for deviceId: Device.Id) {
+        var deviceHistory = history[deviceId] ?? []
+        if let index = deviceHistory.firstIndex(where: { $0.id == record.id }) {
+            deviceHistory[index] = record
+        } else {
+            deviceHistory.insert(record, at: 0)
+        }
+        if deviceHistory.count > Self.maxHistoryPerDevice {
+            deviceHistory.removeLast(deviceHistory.count - Self.maxHistoryPerDevice)
+        }
+        history[deviceId] = deviceHistory
+    }
+
+    /// Clears a device's notification history. Doesn't touch anything already
+    /// delivered to macOS's own Notification Center.
+    @MainActor
+    public func clearHistory(for deviceId: Device.Id) {
+        history[deviceId] = []
+    }
     
     /// Manager to ensure startup cleanup only runs once per app session (static, process-wide)
     private static let cleanupManager = StartupCleanupManager()
@@ -1166,7 +1216,20 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
                 actions: actions,
                 otpCode: otpCode
             )
-            
+
+            await MainActor.run {
+                self.recordHistory(NotificationRecord(
+                    id: packetNotificationId,
+                    appName: appName,
+                    title: notification.subtitle,
+                    body: notification.body,
+                    timestamp: Date(),
+                    iconURL: notificationIconURL,
+                    isCancelable: isCancelable,
+                    isRepliable: replyId != nil
+                ), for: device.id)
+            }
+
             /// Set Notification App Icon
             /// UNNotificationAttachment MOVES the file to its data store, so we must copy it first
             if let iconURL = notificationIconURL {

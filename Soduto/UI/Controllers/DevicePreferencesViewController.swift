@@ -8,6 +8,7 @@
 
 import Foundation
 import Cocoa
+import Sparkle
 
 class DevicePreferencesViewController: NSViewController {
     
@@ -130,6 +131,15 @@ class DevicePreferencesViewController: NSViewController {
         AppDelegate.shared().updateManager.automaticallyChecksForUpdates = (automaticCheckForUpdates.state == .on)
     }
     
+    @IBAction func checkForUpdates(_ sender: Any?) {
+        // Moved here from the status-bar menu, where it lived next to About.
+        AppDelegate.shared().updateManager.updaterController.checkForUpdates(sender)
+    }
+
+    @IBAction func showAboutWindow(_ sender: Any?) {
+        AboutWindowController.showAboutWindow()
+    }
+
     @IBAction func openRunCommandsWindow(_ sender: Any?) {
         if runCommandsWindowController == nil {
             runCommandsWindowController = RunCommandsWindowController()

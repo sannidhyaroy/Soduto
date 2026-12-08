@@ -36,8 +36,7 @@ public class StatusBarMenuController: NSObject, NSWindowDelegate, NSMenuDelegate
     }()
     
     private var dashboardWindowController: DeviceDashboardWindowController?
-    private var remoteControlWindowController: RemoteControlWindowController?
-    
+
     private var dragOperationPerformed: Bool = false
     
     override public func awakeFromNib() {
@@ -63,11 +62,10 @@ public class StatusBarMenuController: NSObject, NSWindowDelegate, NSMenuDelegate
         guard let serviceManager = self.serviceManager else { return }
         
         if let rcService = serviceManager.service(ofType: RemoteControlService.self) {
-            if remoteControlWindowController == nil {
-                remoteControlWindowController = RemoteControlWindowController(service: rcService)
-            }
+            // Remote Control used to open its own floating panel; it's now a
+            // section of the unified per-device dashboard (see DashboardSection).
             rcService.openPanel = { [weak self] device in
-                self?.remoteControlWindowController?.show(for: device)
+                self?.showDashboard(selecting: device.id, section: .remoteControl)
             }
         }
         
@@ -107,21 +105,37 @@ public class StatusBarMenuController: NSObject, NSWindowDelegate, NSMenuDelegate
     }
     
     @IBAction func openDashboard(_ sender: Any?) {
-        if dashboardWindowController == nil {
-            guard let deviceDataSource = deviceDataSource,
-                  let serviceManager = serviceManager else { return }
-            let controller = DeviceDashboardWindowController(
-                deviceDataSource: deviceDataSource,
-                mediaPlayerService: serviceManager.service(ofType: MediaPlayerService.self),
-                systemVolumeService: serviceManager.service(ofType: SystemVolumeService.self),
-                batteryService: serviceManager.service(ofType: BatteryService.self),
-                connectivityReportService: serviceManager.service(ofType: ConnectivityReportService.self),
-                lockService: serviceManager.service(ofType: LockService.self)
-            )
-            controller.onClose = { [weak self] in self?.dashboardWindowController = nil }
-            dashboardWindowController = controller
-        }
+        ensureDashboardWindowController()
         dashboardWindowController?.show()
+    }
+
+    /// Shows the dashboard with a specific device/section selected. Used by
+    /// services (SMS, Remote Control) whose actions used to open a standalone
+    /// window of their own, so that content now surfaces as a section of the
+    /// single per-device dashboard window instead.
+    func showDashboard(selecting deviceId: Device.Id, section: DashboardSection) {
+        ensureDashboardWindowController()
+        dashboardWindowController?.select(deviceId: deviceId, section: section)
+    }
+
+    private func ensureDashboardWindowController() {
+        guard dashboardWindowController == nil else { return }
+        guard let deviceDataSource = deviceDataSource,
+              let serviceManager = serviceManager else { return }
+        let controller = DeviceDashboardWindowController(
+            deviceDataSource: deviceDataSource,
+            mediaPlayerService: serviceManager.service(ofType: MediaPlayerService.self),
+            systemVolumeService: serviceManager.service(ofType: SystemVolumeService.self),
+            batteryService: serviceManager.service(ofType: BatteryService.self),
+            connectivityReportService: serviceManager.service(ofType: ConnectivityReportService.self),
+            lockService: serviceManager.service(ofType: LockService.self),
+            smsService: serviceManager.service(ofType: SMSService.self),
+            contactsService: serviceManager.service(ofType: ContactsService.self),
+            remoteControlService: serviceManager.service(ofType: RemoteControlService.self),
+            notificationsService: serviceManager.service(ofType: NotificationsService.self)
+        )
+        controller.onClose = { [weak self] in self?.dashboardWindowController = nil }
+        dashboardWindowController = controller
     }
     
     @IBAction func showAboutWindow(_ sender: Any?) {
