@@ -82,7 +82,9 @@ struct DeviceHeaderView: View {
                 .foregroundStyle(Color.green)
                 .help("Connected over Wi-Fi")
         case .bluetooth:
-            Image(systemName: "bluetooth")
+            // "bluetooth" is a real SF Symbol, but it's kept private - it
+            // doesn't render for a third-party app, hence this stand-in.
+            Image(systemName: "b.circle.fill")
                 .font(.caption)
                 .foregroundStyle(Color.blue)
                 .help("Connected over Bluetooth")

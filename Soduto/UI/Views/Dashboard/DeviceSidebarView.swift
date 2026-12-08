@@ -68,7 +68,9 @@ private struct DeviceSidebarRow: View {
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
         case .bluetooth:
-            Image(systemName: "bluetooth")
+            // "bluetooth" is a real SF Symbol, but it's kept private - it
+            // doesn't render for a third-party app, hence this stand-in.
+            Image(systemName: "b.circle.fill")
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
         case .none:
