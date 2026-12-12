@@ -28,7 +28,7 @@ public protocol DeviceManagerConfiguration {
     var hostDeviceId: Device.Id { get }
 }
 
-public class DeviceManager: ConnectionProviderDelegate, DeviceDelegate, DeviceDataSource {
+public class DeviceManager: ConnectionProviderDelegate, BluetoothConnectionProviderDelegate, DeviceDelegate, DeviceDataSource {
     
     // MARK: Types
     
@@ -83,50 +83,39 @@ public class DeviceManager: ConnectionProviderDelegate, DeviceDelegate, DeviceDa
     
     
     // MARK: ConnectionProviderDelegate
-    
+
     public func isNewConnectionNeeded(byProvider provider: ConnectionProvider, deviceId: Device.Id) -> Bool {
-        if deviceId == self.config.hostDeviceId { return false }
-        if devices[deviceId] != nil { return false }
-        return true
+        if self.isNewConnectionNeeded(forDeviceId: deviceId) { return true }
+        // Prefer Wi-Fi: a device connected only over Bluetooth still takes a
+        // network connection, which then replaces the Bluetooth one (see
+        // Device.addConnection(_:)).
+        guard deviceId != self.config.hostDeviceId, let device = self.devices[deviceId] else { return false }
+        return !device.hasNetworkConnection
     }
-    
+
     public func connectionProvider(_ provider: ConnectionProvider, probeConnectionsFor deviceId: Device.Id) {
         self.devices[deviceId]?.probeConnections()
     }
-    
+
     public func connectionProvider(_ provider: ConnectionProvider, didCreateConnection connection: Connection) {
         Logger.device.debug("connectionProvider(<\(provider, privacy: .public)> didCreateConnection:<\(connection, privacy: .public)>)")
-        
-        // The state transition notification is dispatched asynchronously to the main queue,
-        // so the NIO event loop can close the connection in the window between the notification
-        // being queued and this handler running
-        guard connection.state == .Open else {
-            Logger.device.warning("connectionProvider delivered connection not in Open state (\(String(describing: connection.state), privacy: .public)) — ignoring")
-            return
-        }
-        guard connection.identity != nil else {
-            Logger.device.warning("connectionProvider delivered connection with nil identity — ignoring")
-            return
-        }
-        
-        do {
-            let deviceId = try connection.identity!.getDeviceId() as Device.Id
-            if let device = self.devices[deviceId] {
-                device.addConnection(connection)
-            }
-            else if let device = self.recentDevices.removeValue(forKey: deviceId)?.device {
-                self.readdDevice(device, connection: connection)
-            }
-            else {
-                try self.addNewDevice(withId: deviceId, connection: connection)
-            }
-        }
-        catch {
-            Logger.device.error("Error adding new connection: \(error, privacy: .public)")
-        }
+        self.handleNewConnection(connection)
     }
-    
-    
+
+
+    // MARK: BluetoothConnectionProviderDelegate
+
+    public func isNewConnectionNeeded(byBluetoothProvider provider: BluetoothConnectionProvider, deviceId: Device.Id) -> Bool {
+        // Bluetooth is only a fallback: never added next to an existing connection.
+        return self.isNewConnectionNeeded(forDeviceId: deviceId)
+    }
+
+    public func bluetoothConnectionProvider(_ provider: BluetoothConnectionProvider, didCreateConnection connection: Connection) {
+        Logger.device.debug("bluetoothConnectionProvider(<\(provider, privacy: .public)> didCreateConnection:<\(connection, privacy: .public)>)")
+        self.handleNewConnection(connection)
+    }
+
+
     // MARK: Public methods
     
     public func device(withId id: Device.Id) -> Device? {
@@ -227,7 +216,44 @@ public class DeviceManager: ConnectionProviderDelegate, DeviceDelegate, DeviceDa
     }
     
     // MARK: Private methods
-    
+
+    private func isNewConnectionNeeded(forDeviceId deviceId: Device.Id) -> Bool {
+        if deviceId == self.config.hostDeviceId { return false }
+        if devices[deviceId] != nil { return false }
+        return true
+    }
+
+    /// Shared by both providers' `didCreateConnection` callbacks.
+    private func handleNewConnection(_ connection: Connection) {
+        // The state transition notification is dispatched asynchronously to the main queue,
+        // so the NIO event loop can close the connection in the window between the notification
+        // being queued and this handler running
+        guard connection.state == .Open else {
+            Logger.device.warning("connectionProvider delivered connection not in Open state (\(String(describing: connection.state), privacy: .public)) — ignoring")
+            return
+        }
+        guard connection.identity != nil else {
+            Logger.device.warning("connectionProvider delivered connection with nil identity — ignoring")
+            return
+        }
+
+        do {
+            let deviceId = try connection.identity!.getDeviceId() as Device.Id
+            if let device = self.devices[deviceId] {
+                device.addConnection(connection)
+            }
+            else if let device = self.recentDevices.removeValue(forKey: deviceId)?.device {
+                self.readdDevice(device, connection: connection)
+            }
+            else {
+                try self.addNewDevice(withId: deviceId, connection: connection)
+            }
+        }
+        catch {
+            Logger.device.error("Error adding new connection: \(error, privacy: .public)")
+        }
+    }
+
     private func addNewDevice(withId id: Device.Id, connection: Connection) throws {
         let device = try Device(connection: connection, config: self.config.deviceConfig(for: id))
         device.delegate = self

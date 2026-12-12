@@ -30,6 +30,62 @@ struct DashboardDevice: Identifiable {
     var isLocked: Bool?
 }
 
+/// Which section of a device's unified dashboard page is showing. Replaces
+/// what used to be separate windows (Messages, Remote Control) - the
+/// dashboard now hosts them all per-device, switched by this picker, instead
+/// of spawning extra `NSWindow`s.
+enum DashboardSection: String, CaseIterable, Identifiable, Hashable {
+    case overview
+    case messages
+    case notifications
+    case remoteControl
+    case info
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .overview: return "Overview"
+        case .messages: return "Messages"
+        case .notifications: return "Notifications"
+        case .remoteControl: return "Remote Control"
+        case .info: return "Info"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .overview: return "square.grid.2x2"
+        case .messages: return "bubble.left.and.bubble.right"
+        case .notifications: return "bell"
+        case .remoteControl: return "cursorarrow.rays"
+        case .info: return "info.circle"
+        }
+    }
+
+    /// Sections only meaningful for a phone/tablet-like peer with the right
+    /// services wired up; `DeviceDetailView` uses this to hide tabs the
+    /// current device can't actually use (and to fall back to `.overview`
+    /// if the device loses that capability while that section was showing).
+    func isAvailable(for device: DashboardDevice, model: DeviceDashboardModel) -> Bool {
+        switch self {
+        case .overview, .info:
+            return true
+        case .messages:
+            return model.smsService != nil
+                && model.contactsService != nil
+                && SMSService.deviceSupportsV2SMS(device.device)
+                && device.device.pairingStatus == .Paired
+        case .notifications:
+            return model.notificationsService != nil
+                && NotificationsService.deviceSupportsNotifications(device.device)
+                && device.device.pairingStatus == .Paired
+        case .remoteControl:
+            return model.remoteControlService != nil && device.device.pairingStatus == .Paired
+        }
+    }
+}
+
 /// Central observable model for the Device Dashboard.
 ///
 /// Aggregates state from `DeviceDataSource`, `MediaPlayerService`, `SystemVolumeService`,
@@ -37,17 +93,25 @@ struct DashboardDevice: Identifiable {
 /// this model and call its command methods, they never touch services directly.
 @MainActor
 final class DeviceDashboardModel: ObservableObject {
-    
+
     @Published private(set) var devices: [DashboardDevice] = []
     @Published var selectedDeviceId: Device.Id?
-    
+    /// Which section is showing for the selected device. Shared across devices
+    /// (switching device keeps you on, say, Messages for the new device) since
+    /// that's what a tab bar / segmented control conventionally does.
+    @Published var selectedSection: DashboardSection = .overview
+
     private let deviceDataSource: DeviceDataSource
     let mediaPlayerService: MediaPlayerService?
     let systemVolumeService: SystemVolumeService?
     let batteryService: BatteryService?
     let connectivityReportService: ConnectivityReportService?
     let lockService: LockService?
-    
+    let smsService: SMSService?
+    let contactsService: ContactsService?
+    let remoteControlService: RemoteControlService?
+    let notificationsService: NotificationsService?
+
     private var cancellables: Set<AnyCancellable> = []
     /// Stamped when a device transitions from reachable → unreachable. Session-only.
     private var lastSeenDates: [Device.Id: Date] = [:]
@@ -55,20 +119,33 @@ final class DeviceDashboardModel: ObservableObject {
     private var cachedPlayers: [Device.Id: [PlayerRemote]] = [:]
     /// Last-known sinks before service cleared them on disconnect.
     private var cachedSinks: [Device.Id: [String: SystemVolumeService.AudioSink]] = [:]
-    
+    /// One `SMSDataModel` per device, lazily created the first time that
+    /// device's Messages section is shown, then kept alive for the rest of
+    /// the dashboard's lifetime so switching tabs/devices doesn't lose state
+    /// or re-bootstrap the conversation list.
+    private var smsModels: [Device.Id: SMSDataModel] = [:]
+
     init(deviceDataSource: DeviceDataSource,
          mediaPlayerService: MediaPlayerService?,
          systemVolumeService: SystemVolumeService?,
          batteryService: BatteryService?,
          connectivityReportService: ConnectivityReportService?,
-         lockService: LockService?) {
+         lockService: LockService?,
+         smsService: SMSService? = nil,
+         contactsService: ContactsService? = nil,
+         remoteControlService: RemoteControlService? = nil,
+         notificationsService: NotificationsService? = nil) {
         self.deviceDataSource = deviceDataSource
         self.mediaPlayerService = mediaPlayerService
         self.systemVolumeService = systemVolumeService
         self.batteryService = batteryService
         self.connectivityReportService = connectivityReportService
         self.lockService = lockService
-        
+        self.smsService = smsService
+        self.notificationsService = notificationsService
+        self.contactsService = contactsService
+        self.remoteControlService = remoteControlService
+
         // Merge all service-change signals and debounce so rapid-fire packets
         // (battery every 3-8s, connectivity, player list) coalesce into a single
         // rebuildDevices() call instead of hammering the SwiftUI view tree.
@@ -77,9 +154,14 @@ final class DeviceDashboardModel: ObservableObject {
             systemVolumeService?.$remoteSinks.dropFirst().map { _ in () }.eraseToAnyPublisher(),
             batteryService?.$statuses.dropFirst().map { _ in () }.eraseToAnyPublisher(),
             connectivityReportService?.$statuses.dropFirst().map { _ in () }.eraseToAnyPublisher(),
-            lockService?.$remoteLockStates.dropFirst().map { _ in () }.eraseToAnyPublisher()
+            lockService?.$remoteLockStates.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            // Notifications aren't in this list: nothing in DashboardDevice/rebuildDevices
+            // reads notification history, so forwarding it here would just rebuild the whole
+            // sidebar/detail tree on every incoming notification for no reason.
+            NotificationCenter.default.publisher(for: Device.connectionTransportDidChangeNotification)
+                .map { _ in () }.eraseToAnyPublisher()
         ].compactMap { $0 }
-        
+
         Publishers.MergeMany(serviceChanges)
             .debounce(for: .milliseconds(200), scheduler: DispatchQueue.main)
             .sink { [weak self] in self?.rebuildDevices() }
@@ -120,7 +202,26 @@ final class DeviceDashboardModel: ObservableObject {
     func refreshDeviceList() {
         rebuildDevices()
     }
-    
+
+    /// Selects a device and section, e.g. when a service action ("Messages",
+    /// "Control Device") asks the dashboard to show that device's page
+    /// instead of opening a window of its own.
+    func select(deviceId: Device.Id, section: DashboardSection) {
+        self.selectedDeviceId = deviceId
+        self.selectedSection = section
+    }
+
+    /// The `SMSDataModel` for a device's Messages section, creating (and
+    /// bootstrapping) it the first time it's needed. Returns nil if SMS
+    /// support isn't wired up (`smsService`/`contactsService` unavailable).
+    func smsModel(for device: DashboardDevice) -> SMSDataModel? {
+        guard let smsService, let contactsService else { return nil }
+        if let existing = smsModels[device.id] { return existing }
+        let model = SMSDataModel(device: device.device, smsService: smsService, contactsService: contactsService)
+        smsModels[device.id] = model
+        return model
+    }
+
     // MARK: - Media Player Commands
     
     func playPause(for player: PlayerRemote) {

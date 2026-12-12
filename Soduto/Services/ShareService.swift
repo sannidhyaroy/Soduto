@@ -310,7 +310,7 @@ public class ShareService: NSObject, Service, DownloadTaskDelegate, ConnectionDe
         guard device.pairingStatus == .Paired else { return [] }
         
         return [
-            ServiceAction(id: ActionId.shareFiles.rawValue, title: "Send Files", description: "Upload files to the peer device.", service: self, device: device)
+            ServiceAction(id: ActionId.shareFiles.rawValue, title: "Send Files", description: "Upload files to the peer device.", service: self, device: device, imageName: "square.and.arrow.up")
         ]
     }
     

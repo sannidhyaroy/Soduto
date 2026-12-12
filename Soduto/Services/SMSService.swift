@@ -196,11 +196,7 @@ public class SMSService: NSObject, IncomingService, ObservableObject, DownloadTa
     // MARK: Internal state
     
     private var devices: [Device.Id: Device] = [:]
-    
-    /// One SMS window per device, lazy-instantiated.
-    /// Released via `onClose` when the user closes the window so the controller can fully deallocate.
-    private var windowControllers: [Device.Id: SMSWindowController] = [:]
-    
+
     /// In-flight MMS attachment downloads keyed by the underlying `DownloadTask` id, so the `DownloadTaskDelegate` callbacks can correlate progress / completion back to the originating request (filename, .part location, which `attachmentStates` entry to update).
     private struct AttachmentDownloadInfo {
         let task: DownloadTask
@@ -440,28 +436,13 @@ public class SMSService: NSObject, IncomingService, ObservableObject, DownloadTa
         sendMessage(addresses: [phoneNumber], body: text, device: device)
     }
     
-    /// Show (or focus if already open) the SMS window for a given device.
+    /// Shows the Messages section of the device dashboard for a given device.
     ///
-    /// Per-device window controllers live on this service (same pattern as `TelephonyService.sendMessageController`).
-    /// Released via `onClose` when the user closes the window.
-    /// `ContactsService` (needed by the recipient picker) is resolved through `AppDelegate.shared()` so callers don't have to thread it.
+    /// Messages used to open its own per-device `SMSWindowController`; it's
+    /// now a section of the unified dashboard (see `DashboardSection`), so
+    /// this just asks `StatusBarMenuController` to select it there instead.
     public func showWindow(for device: Device) {
-        guard let contactsService = AppDelegate.shared()
-            .serviceManager.service(ofType: ContactsService.self) else {
-            Logger.services.notice("SMSService.showWindow: ContactsService unavailable")
-            NSSound.beep()
-            return
-        }
-        if let existing = windowControllers[device.id] {
-            existing.show()
-            return
-        }
-        let controller = SMSWindowController(device: device, smsService: self, contactsService: contactsService)
-        controller.onClose = { [weak self] in
-            self?.windowControllers.removeValue(forKey: device.id)
-        }
-        windowControllers[device.id] = controller
-        controller.show()
+        AppDelegate.shared().statusBarMenuController.showDashboard(selecting: device.id, section: .messages)
     }
     
     /// Request a full attachment file.

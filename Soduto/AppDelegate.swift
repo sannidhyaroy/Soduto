@@ -10,7 +10,6 @@ import Cocoa
 import Foundation
 import os
 import UserNotifications
-import Sparkle
 import MediaPlayer
 
 @NSApplicationMain
@@ -18,24 +17,25 @@ class AppDelegate: NSObject, NSApplicationDelegate, DeviceManagerDelegate {
     
     var validDevices: [Device] = []
     @IBOutlet weak var statusBarMenuController: StatusBarMenuController!
-    @IBOutlet weak var checkForUpdatesMenuItem: NSMenuItem!
     var welcomeWindowController: WelcomeWindowController?
     
     let config = Configuration()
     let connectionProvider: ConnectionProvider
+    let bluetoothConnectionProvider: BluetoothConnectionProvider
     let deviceManager: DeviceManager
     let serviceManager = ServiceManager()
     private(set) var userNotificationManager: UserNotificationManager!
     let updateManager: UpdateManager
     private var heartbeatTimer: Timer?
-    
+
     override init() {
         self.connectionProvider = ConnectionProvider(config: config)
+        self.bluetoothConnectionProvider = BluetoothConnectionProvider(config: config)
         self.deviceManager = DeviceManager(config: config, serviceManager: self.serviceManager)
         self.updateManager = UpdateManager()
-        
+
         super.init()
-        
+
         self.checkOneAppInstanceRunning()
     }
     
@@ -46,14 +46,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, DeviceManagerDelegate {
         self.userNotificationManager = UserNotificationManager(config: self.config, serviceManager: self.serviceManager, deviceManager: self.deviceManager)
         self.config.capabilitiesDataSource = self.serviceManager
         self.connectionProvider.delegate = self.deviceManager
+        self.bluetoothConnectionProvider.delegate = self.deviceManager
         self.statusBarMenuController.deviceDataSource = self.deviceManager
         self.statusBarMenuController.serviceManager = self.serviceManager
         self.statusBarMenuController.config = self.config
         self.deviceManager.delegate = self
-        
-        self.checkForUpdatesMenuItem.target = updateManager.updaterController
-        self.checkForUpdatesMenuItem.action = #selector(SPUStandardUpdaterController.checkForUpdates(_:))
-        
+
         self.serviceManager.add(service: NotificationsService())
         self.serviceManager.add(service: ClipboardService())
         self.serviceManager.add(service: SftpService())
@@ -85,7 +83,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, DeviceManagerDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(wakeUpListener(_:)), name: NSWorkspace.didWakeNotification, object: nil)
         
         self.connectionProvider.start()
-        
+        if AppDefaultsStore.Preferences.bluetoothEnabled {
+            self.bluetoothConnectionProvider.start()
+        }
+
         showWelcomeWindow()
     }
     
@@ -93,6 +94,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, DeviceManagerDelegate {
         heartbeatTimer?.invalidate()
         AppDefaultsStore.ShareExtension.appLastHeartbeat = 0
         AppDefaultsStore.ShareExtension.reachableDevices = []
+
+        // Neither of these providers' deinit is guaranteed to run as the process exits -
+        // without an explicit stop() here, the Bluetooth RFCOMM incoming-channel-open
+        // notification and the published SDP service record are left registered with the
+        // OS for a process that's about to disappear. The next launch's registration for
+        // the same channel can then go unused, since the stale one still "owns" it,
+        // silently swallowing incoming Bluetooth connections at the OS level.
+        self.connectionProvider.stop()
+        self.bluetoothConnectionProvider.stop()
     }
     
     

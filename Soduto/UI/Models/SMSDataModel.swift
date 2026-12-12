@@ -79,9 +79,13 @@ final class SMSDataModel: ObservableObject {
         
         let deviceId = device.id
         
+        // Throttle rather than debounce: the phone sends the conversation list
+        // one packet per thread, and over a slow link (Bluetooth) those keep
+        // arriving for tens of seconds. A debounce would hold the whole list
+        // back until they stop; throttling shows threads as they come in.
         smsService.$conversations
             .map { $0[deviceId] ?? [:] }
-            .debounce(for: .milliseconds(200), scheduler: DispatchQueue.main)
+            .throttle(for: .milliseconds(300), scheduler: DispatchQueue.main, latest: true)
             .sink { [weak self] in
                 self?.conversations = $0
                 self?.attemptPendingNewConversationSelection()

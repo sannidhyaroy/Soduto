@@ -98,6 +98,13 @@ enum AppDefaultsStore {
             get { UserDefaults.standard.integer(forKey: "\(base).devicetype") }
             set { UserDefaults.standard.set(newValue, forKey: "\(base).devicetype") }
         }
+
+        /// Whether to connect to other devices over Bluetooth, not just the
+        /// local network. Defaults to on, matching the service toggles below.
+        static var bluetoothEnabled: Bool {
+            get { UserDefaults.standard.serviceBool("\(base).bluetoothenabled") }
+            set { UserDefaults.standard.set(newValue, forKey: "\(base).bluetoothenabled") }
+        }
         
         // MARK: Service Enable/Disable
         

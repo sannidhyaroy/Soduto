@@ -14,21 +14,28 @@ final class DeviceDashboardWindowController: NSWindowController, NSWindowDelegat
     
     private(set) var model: DeviceDashboardModel
     private var titleCancellable: AnyCancellable?
-    private var localKeyMonitor: Any?
     
     init(deviceDataSource: DeviceDataSource,
          mediaPlayerService: MediaPlayerService?,
          systemVolumeService: SystemVolumeService?,
          batteryService: BatteryService?,
          connectivityReportService: ConnectivityReportService?,
-         lockService: LockService?) {
+         lockService: LockService?,
+         smsService: SMSService? = nil,
+         contactsService: ContactsService? = nil,
+         remoteControlService: RemoteControlService? = nil,
+         notificationsService: NotificationsService? = nil) {
         let model = DeviceDashboardModel(
             deviceDataSource: deviceDataSource,
             mediaPlayerService: mediaPlayerService,
             systemVolumeService: systemVolumeService,
             batteryService: batteryService,
             connectivityReportService: connectivityReportService,
-            lockService: lockService
+            lockService: lockService,
+            smsService: smsService,
+            contactsService: contactsService,
+            remoteControlService: remoteControlService,
+            notificationsService: notificationsService
         )
         self.model = model
         
@@ -39,7 +46,13 @@ final class DeviceDashboardWindowController: NSWindowController, NSWindowDelegat
             defer: false
         )
         window.title = "No Devices"
-        window.minSize = NSSize(width: 560, height: 360)
+        // Without this, fullSizeContentView leaves no visible line between the
+        // titlebar/toolbar area and the sidebar+detail content below it.
+        window.titlebarSeparatorStyle = .line
+        // At the old 560pt minimum, a 180pt-wide sidebar left the detail pane only
+        // ~380pt wide - not enough to show all 5 section-picker segments without
+        // truncating their labels.
+        window.minSize = NSSize(width: 640, height: 400)
         window.setFrameAutosaveName("DeviceDashboard")
         window.center()
         
@@ -48,14 +61,6 @@ final class DeviceDashboardWindowController: NSWindowController, NSWindowDelegat
         
         let rootView = DeviceDashboardView(model: model)
         window.contentViewController = NSHostingController(rootView: rootView)
-        
-        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, event.window === self.window,
-                  event.modifierFlags.contains(.command),
-                  event.charactersIgnoringModifiers == "w" else { return event }
-            self.window?.performClose(nil)
-            return nil
-        }
         
         titleCancellable = model.$selectedDeviceId
             .combineLatest(model.$devices)
@@ -71,10 +76,6 @@ final class DeviceDashboardWindowController: NSWindowController, NSWindowDelegat
     
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
-    
-    deinit {
-        if let monitor = localKeyMonitor { NSEvent.removeMonitor(monitor) }
-    }
     
     // MARK: NSWindowDelegate
     
@@ -101,5 +102,14 @@ final class DeviceDashboardWindowController: NSWindowController, NSWindowDelegat
     
     func refreshDeviceList() {
         model.refreshDeviceList()
+    }
+
+    /// Shows the dashboard, if needed, selecting a device and jumping to one
+    /// of its sections (Messages, Remote Control, …). Lets service actions
+    /// that used to open a standalone window instead bring that device's
+    /// page to the front in this single window.
+    func select(deviceId: Device.Id, section: DashboardSection) {
+        model.select(deviceId: deviceId, section: section)
+        show()
     }
 }

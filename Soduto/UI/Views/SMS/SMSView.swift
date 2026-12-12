@@ -12,6 +12,12 @@ import SwiftUI
 /// conversation list on the left and the message thread on the right.
 struct SMSView: View {
     @ObservedObject var model: SMSDataModel
+    /// False when embedded as a section of the device dashboard, which owns
+    /// its own window title and manages it directly rather than through
+    /// SwiftUI's navigation title bridging. True keeps the standalone-window
+    /// behavior (window title/subtitle driven by `.navigationTitle`/
+    /// `.navigationSubtitle` below) for any other caller.
+    var showsWindowChrome: Bool = true
     @State private var sidebarVisibility: NavigationSplitViewVisibility = .all
     
     /// True when the user has collapsed the sidebar.
@@ -37,8 +43,7 @@ struct SMSView: View {
         }
         // Window title (also what Dock and Window menu show): "New Message" while composing, bare sender name when a conversation is selected, "Messages" otherwise
         // Subtitle hosts the device context (only visible in the titlebar itself, not in the Dock tooltip)
-        .navigationTitle(windowTitle)
-        .navigationSubtitle(model.device.name)
+        .modifier(WindowTitleModifier(enabled: showsWindowChrome, title: windowTitle, subtitle: model.device.name))
     }
     
     /// Single source of truth for the compose button; same Button used in both sidebar-visible and sidebar-collapsed configurations.
@@ -69,6 +74,22 @@ struct SMSView: View {
                 systemImage: "bubble.left.and.bubble.right",
                 description: Text("Pick a conversation from the list to view its messages.")
             )
+        }
+    }
+}
+
+/// Applies `.navigationTitle`/`.navigationSubtitle` only when `enabled`, so
+/// `SMSView` can skip them when it's embedded rather than hosting its own window.
+private struct WindowTitleModifier: ViewModifier {
+    let enabled: Bool
+    let title: String
+    let subtitle: String
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.navigationTitle(title).navigationSubtitle(subtitle)
+        } else {
+            content
         }
     }
 }
