@@ -82,11 +82,6 @@ public class StatusBarMenuController: NSObject, NSWindowDelegate, NSMenuDelegate
                 .sink { [weak self] _ in Task { @MainActor [weak self] in self?.updateDeviceImages() } }
                 .store(in: &cancellables)
         }
-
-        NotificationCenter.default.publisher(for: Device.connectionTransportDidChangeNotification)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in Task { @MainActor [weak self] in self?.updateDeviceImages() } }
-            .store(in: &cancellables)
     }
     
     
@@ -286,20 +281,13 @@ public class StatusBarMenuController: NSObject, NSWindowDelegate, NSMenuDelegate
         guard let serviceManager = self.serviceManager else { return nil }
 
         // Collect image fragments from all services that provide status bar images
-        var fragments: [(order: Int, image: NSImage)] = serviceManager.services
+        let fragments: [(order: Int, image: NSImage)] = serviceManager.services
             .compactMap { $0 as? StatusBarImageProvider }
             .compactMap { provider in
                 guard let image = provider.statusBarImage(for: device) else { return nil }
                 return (provider.statusBarImageSortOrder, image)
             }
-
-        // Transport (Wi-Fi/Bluetooth) isn't tied to a service, so it isn't a
-        // StatusBarImageProvider - add it directly, leftmost like on a phone.
-        if let transportImage = transportStatusImage(for: device) {
-            fragments.append((order: -1, image: transportImage))
-        }
-
-        fragments.sort { $0.order < $1.order }
+            .sorted { $0.order < $1.order }
 
         guard !fragments.isEmpty else { return nil }
         
@@ -322,34 +310,6 @@ public class StatusBarMenuController: NSObject, NSWindowDelegate, NSMenuDelegate
             return true
         }
         
-        return image
-    }
-
-    /// Wi-Fi/Bluetooth transport indicator, matching the dashboard's connection badge.
-    /// "bluetooth" is a real SF Symbol, but it's kept private - it doesn't render for a
-    /// third-party app, hence the "b.circle.fill" stand-in.
-    @MainActor
-    private func transportStatusImage(for device: Device) -> NSImage? {
-        let symbolName: String
-        switch device.connectionTransport {
-        case .wifi: symbolName = "wifi"
-        case .bluetooth: symbolName = "b.circle.fill"
-        case .none: return nil
-        }
-
-        let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .regular)
-        guard let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
-            .withSymbolConfiguration(config) else { return nil }
-
-        let imageHeight: CGFloat = 13
-        let image = NSImage(size: CGSize(width: symbol.size.width, height: imageHeight), flipped: false) { _ in
-            symbol.draw(in: NSRect(
-                x: 0, y: (imageHeight - symbol.size.height) / 2,
-                width: symbol.size.width, height: symbol.size.height
-            ))
-            return true
-        }
-
         return image
     }
 }
