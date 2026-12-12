@@ -977,11 +977,9 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
     }
     
     private func handle(packet: DataPacket) {
-        #if DEBUG
-            Logger.network.debug("handle(packet: <\(packet, privacy: .public)>) [\(self, privacy: .public)]")
-        #else
-            Logger.network.debug("handle(packet type: \(packet.type, privacy: .public), id: \(packet.id, privacy: .public)) [\(self, privacy: .public)]")
-        #endif
+        // Never log the full packet, even in DEBUG - its body can carry SMS text,
+        // notification content or other sensitive data, and os_log persists to disk.
+        Logger.network.debug("handle(packet type: \(packet.type, privacy: .public), id: \(packet.id, privacy: .public)) [\(self, privacy: .public)]")
         
         // For protocol v8: intercept the peer's post-TLS identity packet.
         // After TLS, v8 connections stay in .Initializing until this arrives.

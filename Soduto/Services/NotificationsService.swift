@@ -57,7 +57,12 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
     // MARK: Types
     
     public typealias NotificationId = String
-    
+
+    /// All notification-icon files in NSTemporaryDirectory (which is shared with every other
+    /// unsandboxed process for this user) are named with this prefix, so `cleanupStaleIconFiles`
+    /// can recognize and remove only our own files instead of any `.png`/`.part` it finds there.
+    fileprivate static let iconFilePrefix = "soduto-notification-icon-"
+
     enum UserInfoProperty: String {
         case deviceId = "com.soduto.services.notifications.deviceId"
         case notificationId = "com.soduto.services.notifications.notificationId"
@@ -162,7 +167,7 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
         
         func streamForTempDownload() -> TempIconDownloadStream? {
             let temporaryDirectory = NSTemporaryDirectory()
-            let randomUuidForFileName = "\(UUID().uuidString)"
+            let randomUuidForFileName = "\(NotificationsService.iconFilePrefix)\(UUID().uuidString)"
             let tempFileURL = URL(fileURLWithPath: randomUuidForFileName, relativeTo: URL(fileURLWithPath: temporaryDirectory, isDirectory: true))
             
             var partFileURL = tempFileURL.appendingPathExtension("part")
@@ -211,7 +216,7 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
         func copyFileToCache(url fileURL: URL, hash fileHash: String) throws -> URL {
             guard isValidHash(fileHash) else { throw DataPacket.NotificationError.invalidPayloadHash }
             
-            let finalFileURL = fileURL.deletingLastPathComponent().appendingPathComponent("\(fileHash).png.cache")
+            let finalFileURL = fileURL.deletingLastPathComponent().appendingPathComponent("\(NotificationsService.iconFilePrefix)\(fileHash).png.cache")
             if FileManager.default.fileExists(atPath: finalFileURL.path) {
                 Logger.services.debug("Cache icon already exists for hash \(fileHash, privacy: .public): \(finalFileURL.path, privacy: .public)")
                 return finalFileURL
@@ -234,7 +239,7 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
         }
         
         func copyFileFromCache(url fileURL: URL, notificationId: String) throws -> URL {
-            let safeFileName = sanitize(notificationId) + ".png"
+            let safeFileName = NotificationsService.iconFilePrefix + sanitize(notificationId) + ".png"
             let finalFileURL = fileURL.deletingLastPathComponent().appendingPathComponent(safeFileName)
             if FileManager.default.fileExists(atPath: finalFileURL.path) {
                 Logger.services.debug("Notification icon already exists for \(notificationId, privacy: .public): \(finalFileURL.path, privacy: .public)")
@@ -594,7 +599,7 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
         guard device.pairingStatus == .Paired else { return [] }
         
         return [
-            ServiceAction(id: ActionId.refresh.rawValue, group: "setup", title: "Request Notifications", description: "Send notification request to the remote device", service: self, device: device)
+            ServiceAction(id: ActionId.refresh.rawValue, group: "setup", title: "Request Notifications", description: "Send notification request to the remote device", service: self, device: device, imageName: "bell")
         ]
     }
     
@@ -626,7 +631,7 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
             if success {
                 do {
                     // Sanitize the notification ID for use in filename (remove |, :, etc.)
-                    let safeFileName = sanitizeForFilename(info.notificationId) + ".png"
+                    let safeFileName = NotificationsService.iconFilePrefix + sanitizeForFilename(info.notificationId) + ".png"
                     let finalFileURL = try await self.iconState.renamePartFile(url: info.partFileURL, to: safeFileName)
                     Logger.services.debug("downloadTask saving icon to: \(finalFileURL.path, privacy: .public)")
                     Logger.services.debug("Notification id: \(info.notificationId, privacy: .public)")
@@ -938,10 +943,11 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
             var cleanedCount = 0
             
             for fileName in tempContents {
-                // Only clean up files that look like our notification icons
+                // Only clean up files we created ourselves - NSTemporaryDirectory is shared
+                // with every other unsandboxed process for this user, so matching on
+                // extension alone (as this used to) could delete someone else's temp files.
+                guard fileName.hasPrefix(NotificationsService.iconFilePrefix) else { continue }
                 let isNotificationIcon = fileName.hasSuffix(".png") || fileName.hasSuffix(".png.cache") || fileName.hasSuffix(".part")
-                
-                // Skip files that don't match our patterns
                 guard isNotificationIcon else { continue }
                 
                 let filePath = (tempDirectory as NSString).appendingPathComponent(fileName)
@@ -1238,7 +1244,7 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
                 do {
                     // Create a temporary copy for the attachment (will be moved by the system)
                     tempCopyURL = iconURL.deletingLastPathComponent()
-                        .appendingPathComponent(UUID().uuidString + ".png")
+                        .appendingPathComponent(NotificationsService.iconFilePrefix + UUID().uuidString + ".png")
                     try FileManager.default.copyItem(at: iconURL, to: tempCopyURL!)
                     
                     // Use sanitized identifier for attachment

@@ -21,13 +21,11 @@ struct DeviceDetailView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            DeviceHeaderView(
-                device: device,
-                connectivityReportService: model.connectivityReportService,
-                batteryService: model.batteryService
-            )
-
-            Divider()
+            let header = DeviceHeaderView(device: device)
+            if header.hasContent {
+                header
+                Divider()
+            }
 
             // Visible no matter which section is showing, rather than only on
             // Overview - these are one-shot actions (ping, find my device, …),
@@ -43,7 +41,6 @@ struct DeviceDetailView: View {
 
             sectionContent
         }
-        .id(device.id)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(nsColor: .windowBackgroundColor))
         // If the previously-selected section stops being available for this
@@ -86,7 +83,10 @@ struct DeviceDetailView: View {
                 }
             }
         case .messages:
-            if let smsModel = model.smsModel(for: device) {
+            // Gated on the same `isAvailable` check that decides whether this tab is even
+            // shown, so this can't drift out of sync with a separate ad-hoc condition.
+            if DashboardSection.messages.isAvailable(for: device, model: model),
+               let smsModel = model.smsModel(for: device) {
                 SMSView(model: smsModel, showsWindowChrome: false)
                     .onAppear { smsModel.windowDidAppear() }
             } else {
@@ -97,7 +97,8 @@ struct DeviceDetailView: View {
                 )
             }
         case .notifications:
-            if let notificationsService = model.notificationsService {
+            if DashboardSection.notifications.isAvailable(for: device, model: model),
+               let notificationsService = model.notificationsService {
                 NotificationsSectionView(device: device, notificationsService: notificationsService)
             } else {
                 unavailableSection(
@@ -107,7 +108,8 @@ struct DeviceDetailView: View {
                 )
             }
         case .remoteControl:
-            if let rcService = model.remoteControlService {
+            if DashboardSection.remoteControl.isAvailable(for: device, model: model),
+               let rcService = model.remoteControlService {
                 RemoteControlView(service: rcService, device: device.device)
             } else {
                 unavailableSection(
@@ -165,6 +167,7 @@ private struct DeviceInfoSectionView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.headline)
+                .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 6) {
                 content()
             }
@@ -179,7 +182,7 @@ private struct DeviceInfoSectionView: View {
             Text(label)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .frame(width: 140, alignment: .leading)
+                .frame(minWidth: 140, alignment: .leading)
             Text(value)
                 .font(.system(.caption, design: .monospaced))
                 .textSelection(.enabled)
@@ -199,12 +202,22 @@ private struct DeviceInfoSectionView: View {
 private struct QuickActionsSectionView: View {
     let device: DashboardDevice
 
-    private var actions: [ServiceAction] {
-        device.device.serviceActions().filter { action in
-            action.children == nil
-                && !(action.service is SMSService)
-                && !(action.service is RemoteControlService)
-        }
+    /// Wraps a `ServiceAction` with an identity stable across re-renders. An action's own
+    /// `id` is only unique per-service (same id on different services can mean different
+    /// actions), so `ForEach` needs this rather than the action's position in the array.
+    private struct IdentifiedAction: Identifiable {
+        let id: String
+        let action: ServiceAction
+    }
+
+    private var actions: [IdentifiedAction] {
+        device.device.serviceActions()
+            .filter { action in
+                action.children == nil
+                    && !(action.service is SMSService)
+                    && !(action.service is RemoteControlService)
+            }
+            .map { IdentifiedAction(id: "\($0.service.id)-\($0.id)", action: $0) }
     }
 
     var body: some View {
@@ -212,37 +225,23 @@ private struct QuickActionsSectionView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Quick Actions")
                     .font(.headline)
+                    .foregroundStyle(.secondary)
 
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], alignment: .leading, spacing: 8) {
-                    ForEach(Array(actions.enumerated()), id: \.offset) { _, action in
+                    ForEach(actions) { item in
                         Button {
-                            action.perform()
+                            item.action.perform()
                         } label: {
-                            Label(action.title, systemImage: Self.iconName(for: action))
+                            Label(item.action.title, systemImage: item.action.imageName ?? "ellipsis.circle")
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .disabled(!action.isEnabled)
-                        .help(action.description)
+                        .disabled(!item.action.isEnabled)
+                        .help(item.action.description)
                     }
                 }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 16)
-        }
-    }
-
-    /// None of these actions set `ServiceAction.imageName` today (the status-bar
-    /// menu has shown them without icons since they were added), so this maps a
-    /// reasonable SF Symbol by title rather than touching every service.
-    private static func iconName(for action: ServiceAction) -> String {
-        switch action.title {
-        case "Test Connection": return "antenna.radiowaves.left.and.right"
-        case "Browse Files": return "folder"
-        case "Send Files": return "square.and.arrow.up"
-        case "Find My Device": return "location.circle"
-        case "Request Notifications": return "bell"
-        case "Request Media Players": return "play.circle"
-        default: return action.imageName ?? "ellipsis.circle"
         }
     }
 }
@@ -264,6 +263,7 @@ private struct NotificationsSectionView: View {
             HStack {
                 Text("Notifications")
                     .font(.headline)
+                    .foregroundStyle(.secondary)
                 Spacer()
                 Button("Clear") {
                     notificationsService.clearHistory(for: device.id)
@@ -331,9 +331,21 @@ private struct NotificationRowView: View {
         .padding(.vertical, 4)
     }
 
+    /// Rows re-render every second (the relative timestamp below), so without this
+    /// cache every row would re-read and re-decode its icon from disk once a second.
+    private static let iconCache = NSCache<NSURL, NSImage>()
+
+    private static func cachedIcon(at url: URL) -> NSImage? {
+        let key = url as NSURL
+        if let cached = iconCache.object(forKey: key) { return cached }
+        guard let image = NSImage(contentsOf: url) else { return nil }
+        iconCache.setObject(image, forKey: key)
+        return image
+    }
+
     @ViewBuilder
     private var icon: some View {
-        if let iconURL = record.iconURL, let nsImage = NSImage(contentsOf: iconURL) {
+        if let iconURL = record.iconURL, let nsImage = Self.cachedIcon(at: iconURL) {
             Image(nsImage: nsImage)
                 .resizable()
                 .aspectRatio(contentMode: .fill)

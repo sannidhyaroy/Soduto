@@ -254,7 +254,7 @@ public class Device: ConnectionDelegate, ConnectionPairingDelegate, Pairable, Cu
             let accepted = connection.send(packet, whenCompleted: whenCompleted)
             if !accepted {
                 let pendingPacket = PendingDataPacket(packet: packet, completionHandler: whenCompleted)
-                self.pendingPackets.insert(pendingPacket, at: 0)
+                self.pendingPackets.append(pendingPacket)
             }
         } else {
             whenCompleted?(false, false)
@@ -570,8 +570,12 @@ public class Device: ConnectionDelegate, ConnectionPairingDelegate, Pairable, Cu
     }
     
     /// Try sending packets from pendingPackets list, send as many as possible until no connection accepts any.
+    /// Packets are always appended on arrival (whether newly rejected or reclaimed from a closed
+    /// connection) and sent oldest-first here, so a reclaimed packet can't jump ahead of one that
+    /// was already waiting.
     private func sendPendingPackets() {
-        while let pendingPacket = self.pendingPackets.popLast() {
+        while !self.pendingPackets.isEmpty {
+            let pendingPacket = self.pendingPackets.removeFirst()
             guard let connection = self.connectionForSending() else {
                 self.pendingPackets.append(pendingPacket)
                 break

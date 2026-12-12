@@ -14,7 +14,6 @@ final class DeviceDashboardWindowController: NSWindowController, NSWindowDelegat
     
     private(set) var model: DeviceDashboardModel
     private var titleCancellable: AnyCancellable?
-    private var localKeyMonitor: Any?
     
     init(deviceDataSource: DeviceDataSource,
          mediaPlayerService: MediaPlayerService?,
@@ -47,7 +46,13 @@ final class DeviceDashboardWindowController: NSWindowController, NSWindowDelegat
             defer: false
         )
         window.title = "No Devices"
-        window.minSize = NSSize(width: 560, height: 360)
+        // Without this, fullSizeContentView leaves no visible line between the
+        // titlebar/toolbar area and the sidebar+detail content below it.
+        window.titlebarSeparatorStyle = .line
+        // At the old 560pt minimum, a 180pt-wide sidebar left the detail pane only
+        // ~380pt wide - not enough to show all 5 section-picker segments without
+        // truncating their labels.
+        window.minSize = NSSize(width: 640, height: 400)
         window.setFrameAutosaveName("DeviceDashboard")
         window.center()
         
@@ -56,14 +61,6 @@ final class DeviceDashboardWindowController: NSWindowController, NSWindowDelegat
         
         let rootView = DeviceDashboardView(model: model)
         window.contentViewController = NSHostingController(rootView: rootView)
-        
-        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, event.window === self.window,
-                  event.modifierFlags.contains(.command),
-                  event.charactersIgnoringModifiers == "w" else { return event }
-            self.window?.performClose(nil)
-            return nil
-        }
         
         titleCancellable = model.$selectedDeviceId
             .combineLatest(model.$devices)
@@ -79,10 +76,6 @@ final class DeviceDashboardWindowController: NSWindowController, NSWindowDelegat
     
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
-    
-    deinit {
-        if let monitor = localKeyMonitor { NSEvent.removeMonitor(monitor) }
-    }
     
     // MARK: NSWindowDelegate
     

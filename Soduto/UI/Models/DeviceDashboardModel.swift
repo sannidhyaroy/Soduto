@@ -155,7 +155,9 @@ final class DeviceDashboardModel: ObservableObject {
             batteryService?.$statuses.dropFirst().map { _ in () }.eraseToAnyPublisher(),
             connectivityReportService?.$statuses.dropFirst().map { _ in () }.eraseToAnyPublisher(),
             lockService?.$remoteLockStates.dropFirst().map { _ in () }.eraseToAnyPublisher(),
-            notificationsService?.$history.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            // Notifications aren't in this list: nothing in DashboardDevice/rebuildDevices
+            // reads notification history, so forwarding it here would just rebuild the whole
+            // sidebar/detail tree on every incoming notification for no reason.
             NotificationCenter.default.publisher(for: Device.connectionTransportDidChangeNotification)
                 .map { _ in () }.eraseToAnyPublisher()
         ].compactMap { $0 }
