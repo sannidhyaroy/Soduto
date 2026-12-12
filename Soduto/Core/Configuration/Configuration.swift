@@ -393,6 +393,20 @@ public class Configuration: ConnectionConfiguration, DeviceManagerConfiguration,
             return nil
         }
         let expirationInterval = 60.0 * 60.0 * 24.0 * 365.0 * 10.0
+        // The identity lives in the keychain, which outlives the app's container: after
+        // the container is reset a new device ID is generated, but the old certificate
+        // (CN = old device ID) would be reused. Peers reject that mismatch ("DeviceID in
+        // cert doesn't match deviceID in identity packet"), so replace it.
+        if let existing = CertificateUtils.findIdentity(name) {
+            var certificate: SecCertificate?
+            var commonName: CFString?
+            if SecIdentityCopyCertificate(existing, &certificate) == noErr, let certificate,
+               SecCertificateCopyCommonName(certificate, &commonName) == noErr,
+               let commonName = commonName as String?, commonName != hostDeviceId {
+                Logger.config.info("Host certificate is for device \(commonName, privacy: .public), not \(hostDeviceId, privacy: .public); regenerating it")
+                try? CertificateUtils.deleteIdentity(name)
+            }
+        }
         do {
             return try CertificateUtils.getOrCreateIdentity(name, certCommonName: hostDeviceId, expirationInterval: expirationInterval)
         }

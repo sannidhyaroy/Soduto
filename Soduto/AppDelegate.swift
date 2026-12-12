@@ -94,6 +94,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, DeviceManagerDelegate {
         heartbeatTimer?.invalidate()
         AppDefaultsStore.ShareExtension.appLastHeartbeat = 0
         AppDefaultsStore.ShareExtension.reachableDevices = []
+
+        // Neither of these providers' deinit is guaranteed to run as the process exits -
+        // without an explicit stop() here, the Bluetooth RFCOMM incoming-channel-open
+        // notification and the published SDP service record are left registered with the
+        // OS for a process that's about to disappear. The next launch's registration for
+        // the same channel can then go unused, since the stale one still "owns" it,
+        // silently swallowing incoming Bluetooth connections at the OS level.
+        self.connectionProvider.stop()
+        self.bluetoothConnectionProvider.stop()
     }
     
     
