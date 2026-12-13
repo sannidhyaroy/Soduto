@@ -118,6 +118,10 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
     /// already connected over Wi-Fi) without opening a channel to find out.
     private var deviceIdsByAddress: [String: String] = [:]
 
+    /// Addresses whose cached KDE Connect record led to something other than
+    /// KDE Connect; see `scanPairedDevices()`.
+    private var addressesNeedingFreshServices: Set<String> = []
+
     public init(config: ConnectionConfiguration) {
         self.config = config
         super.init()
@@ -172,6 +176,7 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
         self.sockets.removeAll()
         self.addressesInProgress.removeAll()
         self.sdpQueryStartTimes.removeAll()
+        self.addressesNeedingFreshServices.removeAll()
     }
 
     // MARK: - Advertising (acceptor side)
@@ -350,6 +355,20 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
                 continue
             }
 
+            // The last channel we tried for this device didn't lead to KDE Connect, so
+            // the cached record is stale. macOS only re-reads a device's services when
+            // the baseband link to it is (re)established - the SDP query below doesn't
+            // while it's up, and our own retries keep it up. Drop the link, then query
+            // on the next scan once it's down.
+            if self.addressesNeedingFreshServices.contains(address) {
+                if device.isConnected() {
+                    Logger.network.info("Bluetooth: KDE Connect record for \(address, privacy: .public) looks stale, dropping the link so macOS re-reads its services")
+                    device.closeConnection()
+                    continue
+                }
+                self.addressesNeedingFreshServices.remove(address)
+            }
+
             self.addressesInProgress.insert(address)
             self.sdpQueryStartTimes[address] = Date()
             // A full query, so every cached record for the device is replaced - KDE
@@ -505,6 +524,12 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
             connection.readPackets()
             self.delegate?.bluetoothConnectionProvider(self, didCreateConnection: connection)
         case .Closed:
+            // Closed before the peer ever sent its identity: whatever answered on that
+            // channel wasn't KDE Connect (seen on-device: Google Play Services took the
+            // channel after KDE Connect restarted its listener on a new one).
+            if connection.identity == nil, case .bluetooth(let address, _) = connection.peerAddress {
+                self.addressesNeedingFreshServices.insert(address)
+            }
             self.pendingConnections.remove(connection)
             self.openConnections.remove(connection)
             self.sockets.removeValue(forKey: ObjectIdentifier(connection))
