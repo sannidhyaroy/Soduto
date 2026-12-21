@@ -105,6 +105,13 @@ enum AppDefaultsStore {
             get { UserDefaults.standard.serviceBool("\(base).bluetoothenabled") }
             set { UserDefaults.standard.set(newValue, forKey: "\(base).bluetoothenabled") }
         }
+
+        /// Only post the phone's SMS notifications to macOS; others still appear in
+        /// the device dashboard's Notifications history. Defaults to off.
+        static var smsNotificationsOnly: Bool {
+            get { UserDefaults.standard.bool(forKey: "\(base).smsnotificationsonly") }
+            set { UserDefaults.standard.set(newValue, forKey: "\(base).smsnotificationsonly") }
+        }
         
         // MARK: Service Enable/Disable
         

@@ -25,6 +25,7 @@ class DevicePreferencesViewController: NSViewController {
     @IBOutlet weak var runCommandsButton: NSButton!
     @IBOutlet weak var bluetoothEnabledCheckbox: NSButton!
     @IBOutlet weak var bluetoothStatusLabel: NSTextField!
+    @IBOutlet weak var smsNotificationsOnlyCheckbox: NSButton!
     
     private weak var deviceListController: DeviceListController?
     private var runCommandsWindowController: RunCommandsWindowController?
@@ -89,6 +90,13 @@ class DevicePreferencesViewController: NSViewController {
             self.bluetoothEnabledCheckbox.state = AppDefaultsStore.Preferences.bluetoothEnabled ? .on : .off
         }
         self.updateBluetoothStatusLabel()
+        if self.smsNotificationsOnlyCheckbox != nil {
+            self.smsNotificationsOnlyCheckbox.state = AppDefaultsStore.Preferences.smsNotificationsOnly ? .on : .off
+        }
+    }
+
+    @IBAction func smsNotificationsOnly(_ sender: Any?) {
+        AppDefaultsStore.Preferences.smsNotificationsOnly = self.smsNotificationsOnlyCheckbox.state == .on
     }
 
     @IBAction func sharePopUp (_ sender: Any?) {

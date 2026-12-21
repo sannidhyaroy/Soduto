@@ -63,12 +63,35 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
     /// can recognize and remove only our own files instead of any `.png`/`.part` it finds there.
     fileprivate static let iconFilePrefix = "soduto-notification-icon-"
 
+    /// Android SMS apps, by package ID, for the "Only Show SMS Notifications" preference.
+    private static let smsPackages: Set<String> = [
+        "com.google.android.apps.messaging",    // Google Messages
+        "com.samsung.android.messaging",        // Samsung Messages
+        "com.android.mms",                      // AOSP / OEM Messaging
+        "com.android.messaging",                // AOSP Messaging
+        "org.fossify.messages",                 // Fossify Messages
+        "com.simplemobiletools.smsmessenger",   // Simple SMS Messenger
+        "xyz.klinker.messenger",                // Pulse SMS
+        "com.textra",                           // Textra SMS
+        "com.jio.messageslite",                 // JioMessages
+        "com.oneplus.mms",                      // OnePlus Messages
+        "com.motorola.messaging",               // Motorola Messages
+    ]
+
+    static func isSMSApp(_ packageId: String?) -> Bool {
+        guard let packageId else { return false }
+        return smsPackages.contains(packageId)
+    }
+
     enum UserInfoProperty: String {
         case deviceId = "com.soduto.services.notifications.deviceId"
         case notificationId = "com.soduto.services.notifications.notificationId"
         case requestReplyId = "com.soduto.services.notifications.requestReplyId"
         case isCancelable = "com.soduto.services.notifications.isCancelable"
         case contentHash = "com.soduto.services.notifications.contentHash"
+        case packageId = "com.soduto.services.notifications.packageId"
+        /// The conversation title the phone showed: the group's name, else the sender.
+        case conversationTitle = "com.soduto.services.notifications.conversationTitle"
     }
     
     enum ActionId: ServiceAction.Id {
@@ -679,14 +702,23 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
     /// - **Reply**: Sends the user's text reply to the remote device
     /// - **Action1/2/3**: Sends the semantic action string stored in userInfo to trigger the remote action
     /// - **Copy OTP**: Copies the detected OTP from userInfo to the clipboard (no device interaction)
-    /// - **Default (body click)**: Ignored - notification remains visible
+    /// - **Default (body click)**: Opens the conversation for SMS apps; ignored otherwise. The notification remains visible either way
     public static func handleAction(for response: UNNotificationResponse, context: UserNotificationContext) {
         let userInfo = response.notification.request.content.userInfo
         
-        // Clicking the notification body should do nothing - the notification stays visible.
+        // Clicking the notification body does nothing else - the notification stays visible.
         // Users must use the explicit "Dismiss" button to dismiss on both macOS and Android.
         // See the Dismiss Philosophy documentation above.
+        // The one exception: an SMS notification opens its conversation in the dashboard's
+        // Messages section (the notification itself stays, as for any other click).
         if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+            if NotificationsService.isSMSApp(userInfo[UserInfoProperty.packageId.rawValue] as? String),
+               let deviceId = userInfo[UserInfoProperty.deviceId.rawValue] as? String,
+               let conversationTitle = userInfo[UserInfoProperty.conversationTitle.rawValue] as? String {
+                MainActor.assumeIsolated {
+                    AppDelegate.shared().statusBarMenuController.showConversation(deviceId: deviceId, notificationTitle: conversationTitle)
+                }
+            }
             return
         }
         
@@ -1028,6 +1060,12 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
         if let otp = otpCode {
             userInfo[UserNotificationManager.Property.otpCode.rawValue] = otp
         }
+        if let packageId {
+            userInfo[UserInfoProperty.packageId.rawValue] = packageId
+        }
+        if let conversationTitle = groupName ?? title, !conversationTitle.isEmpty {
+            userInfo[UserInfoProperty.conversationTitle.rawValue] = conversationTitle
+        }
         
         notification.userInfo = userInfo
         notification.title = "\(appName) | \(device.name)"
@@ -1169,7 +1207,10 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
             } else {
                 contentForHash = body ?? ticker
             }
-            let currentContentHash = StableHashing.sha256(contentForHash)
+            // Include the post time: a re-send after reconnecting keeps it, but another message
+            // that updates the same notification gets a new one. Without it, a second identical
+            // text in a conversation ("ok", "ok") was skipped as a reconnection duplicate.
+            let currentContentHash = StableHashing.sha256(contentForHash + "\u{1D}" + (dataPacket.getPostTime() ?? ""))
             
             // Interact with MainActor state
             let shouldShow = await MainActor.run { () -> Bool in
@@ -1234,6 +1275,14 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
                     isCancelable: isCancelable,
                     isRepliable: replyId != nil
                 ), for: device.id)
+            }
+
+            // "Only Show SMS Notifications": keep it in the dashboard's history above,
+            // but don't post anything but SMS to macOS.
+            if AppDefaultsStore.Preferences.smsNotificationsOnly,
+               !NotificationsService.isSMSApp(packageId ?? nil) {
+                Logger.services.debug("Notification not shown (SMS only): \(appName, privacy: .public) - \(packetNotificationId, privacy: .public)")
+                return
             }
 
             /// Set Notification App Icon
@@ -1600,6 +1649,7 @@ fileprivate extension DataPacket {
         case isCancel = "isCancel"           /// (boolean): True if the notification was dismissed in the peer device.
         case silent = "silent"               /// (boolean): True if this notification should be silent.
         case payloadHash = "payloadHash"     /// (string): The hash of the payload
+        case time = "time"                   /// (string): When the notification was posted on the peer, in ms since 1970
     }
     
     /// Represents a single message in a conversation notification.
@@ -1767,6 +1817,16 @@ fileprivate extension DataPacket {
         return value.boolValue
     }
     
+    /// The time the notification was posted on the peer (Android's `postTime`), as sent.
+    /// Unchanged when a notification is re-sent after reconnecting; new when the app
+    /// updates its notification, e.g. for another message in the same conversation.
+    func getPostTime() -> String? {
+        guard let value = body[NotificationProperty.time.rawValue] else { return nil }
+        if let string = value as? String { return string }
+        if let number = value as? NSNumber { return number.stringValue }
+        return nil
+    }
+
     func getSilentFlag() throws -> Bool {
         try self.validateNotificationType()
         guard body.keys.contains(NotificationProperty.silent.rawValue) else { return false }

@@ -211,6 +211,15 @@ final class DeviceDashboardModel: ObservableObject {
         self.selectedSection = section
     }
 
+    /// Shows a device's Messages section and opens the conversation whose title
+    /// matches an SMS notification's (see `SMSDataModel.selectThread(matchingNotificationTitle:)`).
+    func openConversation(deviceId: Device.Id, notificationTitle: String) {
+        select(deviceId: deviceId, section: .messages)
+        guard let device = devices.first(where: { $0.id == deviceId }),
+              let smsModel = smsModel(for: device) else { return }
+        smsModel.selectThread(matchingNotificationTitle: notificationTitle)
+    }
+
     /// The `SMSDataModel` for a device's Messages section, creating (and
     /// bootstrapping) it the first time it's needed. Returns nil if SMS
     /// support isn't wired up (`smsService`/`contactsService` unavailable).

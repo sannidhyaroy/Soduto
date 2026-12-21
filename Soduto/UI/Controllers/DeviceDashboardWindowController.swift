@@ -112,4 +112,10 @@ final class DeviceDashboardWindowController: NSWindowController, NSWindowDelegat
         model.select(deviceId: deviceId, section: section)
         show()
     }
+
+    /// Shows the dashboard at the Messages conversation an SMS notification belongs to.
+    func openConversation(deviceId: Device.Id, notificationTitle: String) {
+        model.openConversation(deviceId: deviceId, notificationTitle: notificationTitle)
+        show()
+    }
 }

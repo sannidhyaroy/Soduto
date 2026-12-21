@@ -118,6 +118,12 @@ public class StatusBarMenuController: NSObject, NSWindowDelegate, NSMenuDelegate
         dashboardWindowController?.select(deviceId: deviceId, section: section)
     }
 
+    /// Shows the dashboard at the Messages conversation an SMS notification came from.
+    func showConversation(deviceId: Device.Id, notificationTitle: String) {
+        ensureDashboardWindowController()
+        dashboardWindowController?.openConversation(deviceId: deviceId, notificationTitle: notificationTitle)
+    }
+
     private func ensureDashboardWindowController() {
         guard dashboardWindowController == nil else { return }
         guard let deviceDataSource = deviceDataSource,
