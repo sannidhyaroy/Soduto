@@ -599,7 +599,7 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
         guard device.pairingStatus == .Paired else { return [] }
         
         return [
-            ServiceAction(id: ActionId.refresh.rawValue, group: "setup", title: "Request Notifications", description: "Send notification request to the remote device", service: self, device: device)
+            ServiceAction(id: ActionId.refresh.rawValue, group: "setup", title: "Request Notifications", description: "Send notification request to the remote device", service: self, device: device, imageName: "bell")
         ]
     }
     

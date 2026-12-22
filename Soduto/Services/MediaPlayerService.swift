@@ -318,7 +318,7 @@ extension MediaPlayerService {
         guard device.pairingStatus == .Paired else { return [] }
         
         var actions: [ServiceAction] = [
-            ServiceAction(id: ActionId.refresh.rawValue, group: "setup", title: "Request Media Players", description: "Request available media players from the remote device", service: self, device: device)
+            ServiceAction(id: ActionId.refresh.rawValue, group: "setup", title: "Request Media Players", description: "Request available media players from the remote device", service: self, device: device, imageName: "play.circle")
         ]
         
         if let devicePlayers = players[device.id], !devicePlayers.isEmpty {

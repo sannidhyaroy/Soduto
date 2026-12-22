@@ -222,8 +222,7 @@ struct PairingView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
                 .padding(.horizontal, 16)
-                .background(Color.green.opacity(0.08))
-                .cornerRadius(10)
+                .background(Color.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
             } else {
                 // Generation failed
                 VStack(spacing: 8) {
@@ -244,8 +243,7 @@ struct PairingView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
                 .padding(.horizontal, 16)
-                .background(Color.orange.opacity(0.1))
-                .cornerRadius(10)
+                .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
             }
 
             // Protocol version warnings (show regardless of code generation)
@@ -263,8 +261,7 @@ struct PairingView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
                 .padding(.horizontal, 10)
-                .background(Color.red.opacity(0.1))
-                .cornerRadius(6)
+                .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
             }
 
             if isFutureProtocol {
@@ -281,8 +278,7 @@ struct PairingView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
                 .padding(.horizontal, 10)
-                .background(Color.accentColor.opacity(0.1))
-                .cornerRadius(6)
+                .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
             }
         }
     }
