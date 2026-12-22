@@ -27,6 +27,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, DeviceManagerDelegate {
     private(set) var userNotificationManager: UserNotificationManager!
     let updateManager: UpdateManager
     private var heartbeatTimer: Timer?
+    /// Shows the Dock icon and app menu while a Soduto window is open (see `DockPresence`).
+    private var dockPresence: DockPresence?
 
     override init() {
         self.connectionProvider = ConnectionProvider(config: config)
@@ -87,7 +89,89 @@ class AppDelegate: NSObject, NSApplicationDelegate, DeviceManagerDelegate {
             self.bluetoothConnectionProvider.start()
         }
 
+        // Soduto still starts as a background (menu bar) app - Info.plist's LSUIElement -
+        // and only becomes a regular app with a Dock icon and menu bar while one of its
+        // windows is open.
+        NSApp.mainMenu = self.makeMainMenu()
+        self.dockPresence = DockPresence()
+
         showWelcomeWindow()
+    }
+
+    /// Clicking the Dock icon, or opening Soduto again while it runs in the background,
+    /// with no window open brings up the dashboard.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            self.statusBarMenuController.openDashboard(nil)
+        }
+        return true
+    }
+
+    // Closing the last window keeps Soduto running in the background.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        return false
+    }
+
+    @objc private func checkForUpdatesFromMenu(_ sender: Any?) {
+        self.updateManager.updaterController.checkForUpdates(sender)
+    }
+
+    /// The menu bar shown while Soduto is a regular app (it isn't visible otherwise).
+    private func makeMainMenu() -> NSMenu {
+        let mainMenu = NSMenu()
+
+        func item(_ title: String, _ action: Selector?, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = .command, target: AnyObject? = nil) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.keyEquivalentModifierMask = modifiers
+            item.target = target
+            return item
+        }
+        func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
+            let menuItem = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let menu = NSMenu(title: title)
+            items.forEach(menu.addItem)
+            menuItem.submenu = menu
+            mainMenu.addItem(menuItem)
+            return menuItem
+        }
+
+        let appName = ProcessInfo.processInfo.processName
+        _ = submenu(appName, [
+            item("About \(appName)", #selector(StatusBarMenuController.showAboutWindow(_:)), target: self.statusBarMenuController),
+            .separator(),
+            item("Settings…", #selector(StatusBarMenuController.openPreferences(_:)), ",", target: self.statusBarMenuController),
+            item("Check for Updates…", #selector(checkForUpdatesFromMenu(_:)), target: self),
+            .separator(),
+            item("Hide \(appName)", #selector(NSApplication.hide(_:)), "h"),
+            item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
+            item("Show All", #selector(NSApplication.unhideAllApplications(_:))),
+            .separator(),
+            item("Quit \(appName)", #selector(NSApplication.terminate(_:)), "q"),
+        ])
+
+        _ = submenu("Edit", [
+            item("Undo", Selector(("undo:")), "z"),
+            item("Redo", Selector(("redo:")), "z", [.command, .shift]),
+            .separator(),
+            item("Cut", #selector(NSText.cut(_:)), "x"),
+            item("Copy", #selector(NSText.copy(_:)), "c"),
+            item("Paste", #selector(NSText.paste(_:)), "v"),
+            item("Delete", #selector(NSText.delete(_:))),
+            item("Select All", #selector(NSText.selectAll(_:)), "a"),
+        ])
+
+        let window = submenu("Window", [
+            item("Dashboard", #selector(StatusBarMenuController.openDashboard(_:)), "0", target: self.statusBarMenuController),
+            .separator(),
+            item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
+            item("Zoom", #selector(NSWindow.performZoom(_:))),
+            item("Close", #selector(NSWindow.performClose(_:)), "w"),
+            .separator(),
+            item("Bring All to Front", #selector(NSApplication.arrangeInFront(_:))),
+        ])
+        NSApp.windowsMenu = window.submenu
+
+        return mainMenu
     }
     
     func applicationWillTerminate(_ aNotification: Notification) {
@@ -294,3 +378,53 @@ class AppDelegate: NSObject, NSApplicationDelegate, DeviceManagerDelegate {
         AppDefaultsStore.ShareExtension.selectedDevice = nil
     }
 }
+
+
+/// Switches Soduto between a background app (menu bar icon only) and a regular app
+/// (Dock icon, app switcher, menu bar) depending on whether one of its windows is open.
+///
+/// Only titled windows count - the dashboard, Settings, Welcome, pairing, About, Remote
+/// Control. Borderless toasts and overlays (transfer progress, HUDs, Find My Device)
+/// don't bring up the Dock icon.
+final class DockPresence {
+    private var observers: [NSObjectProtocol] = []
+    private var isRegular = false
+
+    init() {
+        let center = NotificationCenter.default
+        let names: [Notification.Name] = [
+            NSWindow.didBecomeKeyNotification,
+            NSWindow.didBecomeMainNotification,
+            NSWindow.didChangeOcclusionStateNotification,
+            NSWindow.didMiniaturizeNotification,
+            NSWindow.didDeminiaturizeNotification,
+            NSWindow.willCloseNotification,
+        ]
+        for name in names {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                // willClose arrives while the window is still on screen; look once it's gone.
+                DispatchQueue.main.async { self?.update() }
+            })
+        }
+        update()
+    }
+
+    deinit {
+        observers.forEach(NotificationCenter.default.removeObserver)
+    }
+
+    private func update() {
+        let hasWindow = NSApp.windows.contains { window in
+            window.styleMask.contains(.titled) && (window.isVisible || window.isMiniaturized)
+        }
+        guard hasWindow != isRegular else { return }
+        isRegular = hasWindow
+        if hasWindow {
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate(ignoringOtherApps: true)
+        } else {
+            NSApp.setActivationPolicy(.accessory)
+        }
+    }
+}
+
