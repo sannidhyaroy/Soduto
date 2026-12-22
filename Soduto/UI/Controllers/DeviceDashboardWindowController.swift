@@ -40,7 +40,7 @@ final class DeviceDashboardWindowController: NSWindowController, NSWindowDelegat
         self.model = model
         
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 680, height: 460),
+            contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -53,14 +53,25 @@ final class DeviceDashboardWindowController: NSWindowController, NSWindowDelegat
         // ~380pt wide - not enough to show all 5 section-picker segments without
         // truncating their labels.
         window.minSize = NSSize(width: 640, height: 400)
-        window.setFrameAutosaveName("DeviceDashboard")
-        window.center()
-        
+
         super.init(window: window)
         window.delegate = self
-        
+
         let rootView = DeviceDashboardView(model: model)
-        window.contentViewController = NSHostingController(rootView: rootView)
+        let hostingController = NSHostingController(rootView: rootView)
+        // By default the hosting controller resizes the window to whatever the SwiftUI
+        // content currently wants, which differs by section and device - so the window
+        // opened at a different size each time, ignoring the saved one. Let the user
+        // size it instead.
+        hostingController.sizingOptions = []
+        window.contentViewController = hostingController
+        // Setting the content view controller sizes the window to the view, so only now
+        // restore the saved frame (or fall back to the default size, centered).
+        window.setContentSize(NSSize(width: 960, height: 640))
+        window.setFrameAutosaveName("DeviceDashboardWindow")
+        if !window.setFrameUsingName("DeviceDashboardWindow") {
+            window.center()
+        }
         
         titleCancellable = model.$selectedDeviceId
             .combineLatest(model.$devices)
@@ -92,7 +103,7 @@ final class DeviceDashboardWindowController: NSWindowController, NSWindowDelegat
     func show() {
         if window?.isVisible == false {
             // Restore saved frame or fall back to center
-            if window?.setFrameUsingName("DeviceDashboard") == false {
+            if window?.setFrameUsingName("DeviceDashboardWindow") == false {
                 window?.center()
             }
         }
