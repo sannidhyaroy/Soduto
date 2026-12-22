@@ -54,6 +54,10 @@ public class MDNSDiscoveryProvider {
     /// Delay before restarting browsing after a failure.
     private static let browseRestartDelay: TimeInterval = 5.0
     
+    /// How long the browser may stay in `.waiting` before it is restarted.
+    /// Network changes usually rebuild it sooner (through the connection provider's path monitor); this covers one that doesn't.
+    private static let browseWaitingGracePeriod: TimeInterval = 30.0
+    
     /// Initial delay before re-attempting a failed mDNS registration.
     /// Doubles per consecutive failure, capped at `advertiseRetryMaxDelay`.
     private static let advertiseRetryDelay: TimeInterval = 5.0
@@ -111,6 +115,9 @@ public class MDNSDiscoveryProvider {
     
     /// Timer driving the periodic reconnect knock.
     private var knockTimer: DispatchSourceTimer?
+    
+    /// Identifies the pending restart of a browser that entered `.waiting`; nil when none is pending (browserQueue-confined).
+    private var browseWaitingToken: UUID?
     
     /// Per-device knock backoff (guarded by `lock`): the earliest time of the next knock, and the interval to apply after it fires.
     /// Reset when the device's browse record changes or it no longer needs a connection, so a returning device is always knocked promptly.
@@ -196,6 +203,20 @@ public class MDNSDiscoveryProvider {
     private func scheduleBrowseRestart() {
         browserQueue.asyncAfter(deadline: .now() + type(of: self).browseRestartDelay) { [weak self] in
             guard let self = self, self.isRunning else { return }
+            self.startBrowsing()
+        }
+    }
+    
+    /// Restarts the browser if it is still waiting after the grace period.
+    /// Repeated `.waiting` updates keep the first deadline; reaching `.ready` or `.failed` cancels it.
+    private func scheduleWaitingBrowseRestart() {
+        guard browseWaitingToken == nil else { return }
+        let token = UUID()
+        browseWaitingToken = token
+        browserQueue.asyncAfter(deadline: .now() + type(of: self).browseWaitingGracePeriod) { [weak self] in
+            guard let self = self, self.isRunning, self.browseWaitingToken == token else { return }
+            self.browseWaitingToken = nil
+            Logger.network.notice("mDNS browser still waiting after \(Int(type(of: self).browseWaitingGracePeriod), privacy: .public)s - restarting it")
             self.startBrowsing()
         }
     }
@@ -342,14 +363,17 @@ extension MDNSDiscoveryProvider: MDNSBrowseServiceDelegate {
         case .setup:
             break
         case .ready:
+            browseWaitingToken = nil
             Logger.network.info("mDNS browser ready")
         case .failed(let error):
+            browseWaitingToken = nil
             Logger.network.error("mDNS browser failed: \(error, privacy: .public)")
             scheduleBrowseRestart()
         case .cancelled:
             Logger.network.debug("mDNS browser cancelled")
         case .waiting(let error):
             Logger.network.notice("mDNS browser waiting: \(error, privacy: .public)")
+            scheduleWaitingBrowseRestart()
         @unknown default:
             break
         }
