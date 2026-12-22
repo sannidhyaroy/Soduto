@@ -84,6 +84,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, DeviceManagerDelegate {
         
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(wakeUpListener(_:)), name: NSWorkspace.didWakeNotification, object: nil)
         
+        NotificationCenter.default.addObserver(self, selector: #selector(showPortConflictAlert(_:)), name: ConnectionProvider.portConflictNotification, object: self.connectionProvider)
         self.connectionProvider.start()
         
         showWelcomeWindow()
@@ -136,6 +137,33 @@ class AppDelegate: NSObject, NSApplicationDelegate, DeviceManagerDelegate {
         controller.dismissHandler = { [weak self] _ in self?.welcomeWindowController = nil }
         controller.showWindow(nil)
         self.welcomeWindowController = controller
+    }
+    
+    /// Another process holds the KDE Connect ports. The connection provider keeps retrying, so the alert only explains what's going on and how to resolve it.
+    @objc private func showPortConflictAlert(_ notification: Notification) {
+        // The holder can't be identified directly under App Sandbox, but nearly anything on the KDE Connect ports is another KDE Connect app
+        let otherApp = NSWorkspace.shared.runningApplications.first { app in
+            guard app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+                  let bundleId = app.bundleIdentifier?.lowercased() else { return false }
+            return bundleId.hasPrefix("org.kde.kdeconnect")
+        }
+        
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        if let name = otherApp?.localizedName {
+            alert.messageText = String(format: NSLocalizedString("%@ is using the KDE Connect ports", comment: "Port conflict alert title, with the other app's name"), name)
+            alert.informativeText = String(format: NSLocalizedString("Soduto can't find or accept connections from your devices while %@ is running. Quit %@ and Soduto will connect on its own within a few seconds, or keep using %@ and quit Soduto.", comment: "Port conflict alert text, with the other app's name"), name, name, name)
+        } else {
+            alert.messageText = NSLocalizedString("Another app is using the KDE Connect ports", comment: "Port conflict alert title")
+            alert.informativeText = NSLocalizedString("Soduto can't find or accept connections from your devices while another app, probably another KDE Connect app, uses its network ports. Quit that app and Soduto will connect on its own within a few seconds, or keep using it and quit Soduto.", comment: "Port conflict alert text")
+        }
+        alert.addButton(withTitle: NSLocalizedString("OK", comment: ""))
+        alert.addButton(withTitle: NSLocalizedString("Quit Soduto", comment: ""))
+        
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertSecondButtonReturn {
+            NSApp.terminate(self)
+        }
     }
     
     // MARK: WakeUP Function

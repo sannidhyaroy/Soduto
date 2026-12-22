@@ -31,6 +31,8 @@ public class ConnectionProvider: NSObject, ConnectionDelegate {
     static public let minVersionWithSSLSupport: UInt = 6
     static public let broadcastAnnouncementNotification: Notification.Name = Notification.Name(rawValue: "com.soduto.ConnectionProvider.broadcastAnnouncement")
     static public let networkBecameReachableNotification: Notification.Name = Notification.Name(rawValue: "com.soduto.ConnectionProvider.networkBecameReachable")
+    /// Posted (on the main queue, object: the provider) once per episode in which another process holds the KDE Connect ports: the UDP discovery port, or every port of the TCP range.
+    static public let portConflictNotification: Notification.Name = Notification.Name(rawValue: "com.soduto.ConnectionProvider.portConflict")
     
     public weak var delegate: ConnectionProviderDelegate? = nil
     
@@ -51,6 +53,19 @@ public class ConnectionProvider: NSObject, ConnectionDelegate {
     
     /// Last liveness probe time per device (main-thread confined).
     private var lastProbeTimes: [String: Date] = [:]
+    
+    /// Interval between attempts to bring up a listener that failed to start or has closed.
+    private static let listenerRepairInterval: TimeInterval = 10.0
+    
+    /// Re-attempts missing listeners while network services run (main run loop).
+    private var listenerRepairTimer: Timer?
+    
+    /// Whether the last bind of the UDP discovery port failed because another socket holds it.
+    private var udpPortInUse: Bool = false
+    
+    /// Whether `portConflictNotification` was posted for the current conflict.
+    /// Cleared once every listener is up, so a later conflict is reported again; kept across network restarts, so one conflict is reported once.
+    private var portConflictReported: Bool = false
     
     // MARK: Network Properties
     
@@ -137,11 +152,16 @@ public class ConnectionProvider: NSObject, ConnectionDelegate {
         
         // Broadcast our presence
         broadcastAnnouncement()
+        
+        // A listener that failed to bind (typically a port held by another KDE Connect app) is retried until it comes up
+        startListenerRepair()
+        checkForPortConflict()
     }
     
     /// Stops all network services.
     private func stopNetworkServices() {
         self.isStarted = false
+        stopListenerRepair()
         stopMDNS()
         stopUdp()
         stopTcpServer()
@@ -392,6 +412,17 @@ public class ConnectionProvider: NSObject, ConnectionDelegate {
             return
         }
         
+        // Either may already be up when only the other one failed before
+        if self.udpChannel == nil {
+            startMainUdp(group: group)
+        }
+        if self.broadcastChannel == nil {
+            startBroadcastUdp(group: group)
+        }
+    }
+    
+    /// Binds the main UDP socket to the KDE Connect discovery port.
+    private func startMainUdp(group: EventLoopGroup) {
         // Main UDP socket: dual-stack for receiving and IPv6 sends
         // NIO's default datagram receive buffer is 2048 bytes; identity packets with full capability lists exceed that and would arrive truncated, failing to parse
         // Size for the maximum UDP datagram instead
@@ -413,6 +444,7 @@ public class ConnectionProvider: NSObject, ConnectionDelegate {
             let address = try NIOCore.SocketAddress(ipAddress: "::", port: Int(ConnectionProvider.udpPort))
             let channel = try mainBootstrap.bind(to: address).wait()
             self.udpChannel = channel
+            self.udpPortInUse = false
             Logger.network.info("Main UDP socket ready on port \(ConnectionProvider.udpPort, privacy: .public)")
         } catch {
             // Fallback to IPv4-only if IPv6 dual-stack fails
@@ -421,12 +453,18 @@ public class ConnectionProvider: NSObject, ConnectionDelegate {
                 let address = try NIOCore.SocketAddress(ipAddress: "0.0.0.0", port: Int(ConnectionProvider.udpPort))
                 let channel = try mainBootstrap.bind(to: address).wait()
                 self.udpChannel = channel
+                self.udpPortInUse = false
                 Logger.network.info("Main UDP socket ready on port \(ConnectionProvider.udpPort, privacy: .public) (IPv4 only)")
             } catch {
+                // SO_REUSEPORT only lets sockets share the port if all of them set it, so a KDE Connect app that bound it first without it keeps us out
+                self.udpPortInUse = (error as? IOError)?.errnoCode == EADDRINUSE
                 Logger.network.error("Failed to start main UDP: \(error, privacy: .public)")
             }
         }
-        
+    }
+    
+    /// Binds the IPv4 socket used to send broadcasts.
+    private func startBroadcastUdp(group: EventLoopGroup) {
         // Broadcast socket - IPv4-only with SO_BROADCAST for sending broadcasts
         // SO_BROADCAST only works on IPv4 sockets, not dual-stack
         let broadcastBootstrap = DatagramBootstrap(group: group)
@@ -745,6 +783,80 @@ public class ConnectionProvider: NSObject, ConnectionDelegate {
         }
         
         startNetworkServices()
+    }
+    
+    // MARK: Listener repair
+    
+    private func startListenerRepair() {
+        stopListenerRepair()
+        let timer = Timer(timeInterval: ConnectionProvider.listenerRepairInterval, repeats: true) { [weak self] _ in
+            self?.repairListeners()
+        }
+        // .common so it keeps running while a menu or the port conflict alert is up
+        RunLoop.main.add(timer, forMode: .common)
+        self.listenerRepairTimer = timer
+    }
+    
+    private func stopListenerRepair() {
+        self.listenerRepairTimer?.invalidate()
+        self.listenerRepairTimer = nil
+    }
+    
+    /// Re-attempts any listener that isn't up, so a port freed later (e.g. by quitting another KDE Connect app) is picked up without relaunching Soduto.
+    private func repairListeners() {
+        guard self.isStarted else { return }
+        var repaired = false
+        
+        if !(self.udpChannel?.isActive ?? false) || !(self.broadcastChannel?.isActive ?? false) {
+            // Recreate only the socket that is down
+            if !(self.udpChannel?.isActive ?? false) {
+                self.udpChannel?.close(promise: nil)
+                self.udpChannel = nil
+            }
+            if !(self.broadcastChannel?.isActive ?? false) {
+                self.broadcastChannel?.close(promise: nil)
+                self.broadcastChannel = nil
+            }
+            startUdp()
+            if self.udpChannel != nil && self.broadcastChannel != nil {
+                Logger.network.notice("UDP listener recovered")
+                repaired = true
+            }
+        }
+        
+        if !(self.tcpServerChannel?.isActive ?? false) {
+            stopTcpServer()
+            startTcpServer()
+            if self.tcpListeningPort > 0 {
+                Logger.network.notice("TCP listener recovered on port \(self.tcpListeningPort, privacy: .public)")
+                // mDNS advertises the TCP port, so it starts (or restarts) only once the server is up
+                stopMDNS()
+                startMDNS()
+                repaired = true
+            }
+        }
+        
+        if repaired {
+            broadcastAnnouncement()
+        }
+        checkForPortConflict()
+    }
+    
+    /// Tells the app once per conflict when another process holds the KDE Connect ports, so the user can act on it.
+    private func checkForPortConflict() {
+        let tcpUp = self.tcpListeningPort > 0
+        if self.udpChannel != nil && tcpUp {
+            self.portConflictReported = false
+            return
+        }
+        guard self.udpPortInUse || !tcpUp else { return }
+        guard !self.portConflictReported else { return }
+        self.portConflictReported = true
+        // Not from inside startNetworkServices(): the observer may run a modal alert
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            NotificationCenter.default.post(name: ConnectionProvider.portConflictNotification, object: self)
+        }
     }
     
     private func becameUnreachable() {
