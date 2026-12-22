@@ -308,9 +308,18 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
         let address = device?.addressString ?? "unknown"
         Logger.network.debug("Bluetooth: incoming RFCOMM channel opened from \(address, privacy: .public)")
 
+        // Only devices paired with this Mac at the OS level (which needs the user's
+        // confirmation on both sides) may connect - the same set outgoing scans use.
+        // Don't rely on macOS refusing RFCOMM from unpaired devices on its own.
+        guard let device, device.isPaired() else {
+            Logger.network.error("Bluetooth: refusing incoming channel from \(address, privacy: .public), not paired with this Mac")
+            channel.close()
+            return
+        }
+
         guard let connection = Connection(
             bluetoothAddress: address,
-            bluetoothDeviceName: device?.name ?? "Unknown device",
+            bluetoothDeviceName: device.name ?? "Unknown device",
             config: self.config,
             eventLoopGroup: self.eventLoopGroup
         ) else {

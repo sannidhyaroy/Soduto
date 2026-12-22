@@ -446,14 +446,41 @@ public class Connection: NSObject, PairingHandlerDelegate, UploadTaskDelegate {
             return false
         }
 
+        // KDE Connect certificates are issued to the device ID (CN = device id). Without
+        // TLS, nothing else ties the certificate to the device ID the peer claims.
+        var commonName: CFString?
+        guard let deviceId = try? identity.getDeviceId(),
+              SecCertificateCopyCommonName(peerCert, &commonName) == errSecSuccess,
+              let commonName = commonName as String?, commonName == deviceId else {
+            Logger.network.error("Bluetooth peer's certificate is not issued to the device ID it claims — closing connection")
+            self.close()
+            return false
+        }
+
         self.peerCertificate = peerCert
         self.pairingHandler?.updateVerificationCode()
 
         if self.pairingHandler?.pairingStatus == .Paired {
-            guard let deviceId = try? identity.getDeviceId(),
-                  let savedCertificate = self.config.deviceConfig(for: deviceId).certificate,
+            let deviceConfig = self.config.deviceConfig(for: deviceId)
+            guard let savedCertificate = deviceConfig.certificate,
                   CertificateUtils.compareCertificates(savedCertificate, peerCert) else {
                 Logger.network.error("Paired Bluetooth device certificate mismatch — closing connection")
+                self.close()
+                return false
+            }
+
+            // The certificate is public (the device shows it to anyone who connects), so
+            // matching it doesn't prove this peer is the paired device. Pin the Bluetooth
+            // address the paired device first connects from, and refuse any other address
+            // claiming it. Bluetooth addresses are tied to the OS-level pairing, which needs
+            // the user's confirmation on both devices.
+            guard case .bluetooth(let address, _) = self.peerAddress else { return false }
+            let normalizedAddress = address.lowercased()
+            if deviceConfig.bluetoothAddress.isEmpty {
+                deviceConfig.bluetoothAddress = normalizedAddress
+                Logger.network.info("Pinned Bluetooth address \(normalizedAddress, privacy: .public) for paired device \(deviceId, privacy: .public)")
+            } else if deviceConfig.bluetoothAddress != normalizedAddress {
+                Logger.network.error("Bluetooth connection claiming paired device \(deviceId, privacy: .public) came from \(normalizedAddress, privacy: .public), not its pinned address — closing connection")
                 self.close()
                 return false
             }

@@ -20,6 +20,7 @@ public class DeviceConfiguration: NSObject {
         case isPaired = "isPaired"
         case certificateName = "certificateName"
         case hwAddresses = "hwAddresses"
+        case bluetoothAddress = "bluetoothAddress"
     }
     
     
@@ -46,6 +47,10 @@ public class DeviceConfiguration: NSObject {
     public var isPaired: Bool {
         didSet {
             if self.isPaired != oldValue {
+                // A new pairing gets a new Bluetooth address pin (see `bluetoothAddress`).
+                if !self.isPaired && !self.isLoading {
+                    self.bluetoothAddress = ""
+                }
                 self.save()
             }
         }
@@ -97,6 +102,19 @@ public class DeviceConfiguration: NSObject {
             }
         }
     }
+
+    /// Bluetooth address this paired device was first seen at over Bluetooth, or empty.
+    /// Bluetooth has no TLS handshake to prove a peer holds its certificate's private key,
+    /// and the certificate itself is public, so later Bluetooth connections claiming this
+    /// device must come from the same address (see `Connection.trustBluetoothPeer()`).
+    /// Cleared when the device is unpaired.
+    public var bluetoothAddress: String {
+        didSet {
+            if self.bluetoothAddress != oldValue {
+                self.save()
+            }
+        }
+    }
     
     
     private static let configKeyPrefix = "com/soduto/device/"
@@ -114,6 +132,7 @@ public class DeviceConfiguration: NSObject {
         self.isPaired = false
         self.certificateName = ""
         self.hwAddresses = []
+        self.bluetoothAddress = ""
         
         super.init()
         
@@ -192,6 +211,7 @@ public class DeviceConfiguration: NSObject {
             self.isPaired = attrs[Property.isPaired.rawValue] as? Bool ?? self.isPaired
             self.certificateName = attrs[Property.certificateName.rawValue] as? String ?? self.certificateName
             self.hwAddresses = attrs[Property.hwAddresses.rawValue] as? [String] ?? self.hwAddresses
+            self.bluetoothAddress = attrs[Property.bluetoothAddress.rawValue] as? String ?? self.bluetoothAddress
         }
         
         isLoading = false
@@ -207,7 +227,8 @@ public class DeviceConfiguration: NSObject {
             Property.type.rawValue: self.type.rawValue as AnyObject,
             Property.isPaired.rawValue: self.isPaired as AnyObject,
             Property.certificateName.rawValue: self.certificateName as AnyObject,
-            Property.hwAddresses.rawValue: self.hwAddresses as AnyObject
+            Property.hwAddresses.rawValue: self.hwAddresses as AnyObject,
+            Property.bluetoothAddress.rawValue: self.bluetoothAddress as AnyObject
         ]
         self.userDefaults.set(attrs, forKey: key)
     }
