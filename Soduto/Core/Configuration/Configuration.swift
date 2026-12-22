@@ -393,27 +393,40 @@ public class Configuration: ConnectionConfiguration, DeviceManagerConfiguration,
             return nil
         }
         let expirationInterval = 60.0 * 60.0 * 24.0 * 365.0 * 10.0
-        // The identity lives in the keychain, which outlives the app's container: after
-        // the container is reset a new device ID is generated, but the old certificate
-        // (CN = old device ID) would be reused. Peers reject that mismatch ("DeviceID in
-        // cert doesn't match deviceID in identity packet"), so replace it.
-        if let existing = CertificateUtils.findIdentity(name) {
-            var certificate: SecCertificate?
-            var commonName: CFString?
-            if SecIdentityCopyCertificate(existing, &certificate) == noErr, let certificate,
-               SecCertificateCopyCommonName(certificate, &commonName) == noErr,
-               let commonName = commonName as String?, commonName != hostDeviceId {
-                Logger.config.info("Host certificate is for device \(commonName, privacy: .public), not \(hostDeviceId, privacy: .public); regenerating it")
-                try? CertificateUtils.deleteIdentity(name)
-            }
+        // The identity lives in the login keychain under a fixed name, shared by every
+        // Soduto install of this user and outliving the app's container. An install with a
+        // different device ID (a reset container, a test host, another bundle ID) can't use
+        // that certificate: peers reject a CN that isn't the device ID in the identity packet
+        // ("DeviceID in cert doesn't match deviceID in identity packet"). It must not replace
+        // it either, since the install it belongs to is paired with that certificate: deleting
+        // it breaks every pairing of that install. Such an install keeps its own identity under
+        // a name that includes its device ID.
+        let deviceName = "\(name) (\(hostDeviceId))"
+        let identityName: String
+        if CertificateUtils.findIdentity(deviceName) != nil {
+            identityName = deviceName
+        } else if let shared = CertificateUtils.findIdentity(name),
+                  let commonName = commonName(of: shared), commonName != hostDeviceId {
+            Logger.config.info("Host certificate \"\(name, privacy: .public)\" is for device \(commonName, privacy: .public), not \(hostDeviceId, privacy: .public); using \"\(deviceName, privacy: .public)\"")
+            identityName = deviceName
+        } else {
+            identityName = name
         }
         do {
-            return try CertificateUtils.getOrCreateIdentity(name, certCommonName: hostDeviceId, expirationInterval: expirationInterval)
+            return try CertificateUtils.getOrCreateIdentity(identityName, certCommonName: hostDeviceId, expirationInterval: expirationInterval)
         }
         catch {
             Logger.config.error("Failed to get host identity for SSL: \(error, privacy: .public)")
             return nil
         }
-        
+
+    }
+
+    private class func commonName(of identity: SecIdentity) -> String? {
+        var certificate: SecCertificate?
+        var commonName: CFString?
+        guard SecIdentityCopyCertificate(identity, &certificate) == noErr, let certificate,
+              SecCertificateCopyCommonName(certificate, &commonName) == noErr else { return nil }
+        return commonName as String?
     }
 }
