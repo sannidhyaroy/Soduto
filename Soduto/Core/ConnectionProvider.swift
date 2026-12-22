@@ -39,7 +39,17 @@ public class ConnectionProvider: NSObject, ConnectionDelegate {
     private let pathMonitorQueue: DispatchQueue = DispatchQueue(label: "com.soduto.NetworkMonitor")
     private var pendingConnections: Set<Connection> = Set<Connection>()
     private var isStarted: Bool = false
-    
+
+    /// Whether network services (UDP discovery, TCP server, mDNS) are currently running.
+    public var isActive: Bool { self.isStarted }
+
+    /// Interface names last seen in a `.satisfied` path update. `NWPathMonitor`'s handler
+    /// fires on any path property change - DNS servers, VPN tunnels and AWDL all churn
+    /// independently of whether this Mac's actual usable interfaces changed - so this is
+    /// what `becameReachable()` compares against to tell a real interface change (worth a
+    /// restart, which drops every live connection) from the rest of that noise.
+    private var lastReachableInterfaceNames: Set<String>?
+
     /// Timestamp when network services were last started (for cooldown).
     private var lastStartTime: Date?
     
@@ -82,7 +92,7 @@ public class ConnectionProvider: NSObject, ConnectionDelegate {
         self.pathMonitor.pathUpdateHandler = { [weak self] path in
             DispatchQueue.main.async {
                 if path.status == .satisfied {
-                    self?.becameReachable()
+                    self?.becameReachable(interfaceNames: Set(path.availableInterfaces.map(\.name)))
                 } else {
                     self?.becameUnreachable()
                 }
@@ -722,10 +732,19 @@ public class ConnectionProvider: NSObject, ConnectionDelegate {
     
     // MARK: Private methods
     
-    private func becameReachable() {
+    private func becameReachable(interfaceNames: Set<String>) {
+        // NWPathMonitor's handler fires on every path property change, not just ones
+        // that matter here (DNS servers, VPN tunnels, AWDL all churn on their own) - a
+        // restart tears down the TCP server and closes every live connection, so it's
+        // only worth doing when the Mac's actual set of usable interfaces changed.
+        if self.isStarted, interfaceNames == self.lastReachableInterfaceNames {
+            return
+        }
+        self.lastReachableInterfaceNames = interfaceNames
+
         Logger.network.debug("Network became reachable")
         NotificationCenter.default.post(name: ConnectionProvider.networkBecameReachableNotification, object: self)
-        
+
         if self.isStarted {
             // Check cooldown to avoid race conditions from rapid NWPathMonitor callbacks
             if let lastStart = self.lastStartTime,

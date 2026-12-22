@@ -22,6 +22,8 @@ class DevicePreferencesViewController: NSViewController {
     @IBOutlet weak var disableSharePopUpCheckbox: NSButton!
     @IBOutlet weak var deviceTypeButton: NSPopUpButton!
     @IBOutlet weak var runCommandsButton: NSButton!
+    @IBOutlet weak var bluetoothEnabledCheckbox: NSButton!
+    @IBOutlet weak var bluetoothStatusLabel: NSTextField!
     
     private weak var deviceListController: DeviceListController?
     private var runCommandsWindowController: RunCommandsWindowController?
@@ -82,10 +84,39 @@ class DevicePreferencesViewController: NSViewController {
         if self.automaticCheckForUpdates != nil {
             self.automaticCheckForUpdates.state = AppDelegate.shared().updateManager.automaticallyChecksForUpdates ? .on : .off
         }
+        if self.bluetoothEnabledCheckbox != nil {
+            self.bluetoothEnabledCheckbox.state = AppDefaultsStore.Preferences.bluetoothEnabled ? .on : .off
+        }
+        self.updateBluetoothStatusLabel()
     }
-    
+
     @IBAction func sharePopUp (_ sender: Any?) {
         AppDefaultsStore.Preferences.disableSharePopUp = disableSharePopUpCheckbox.state == .on
+    }
+
+    @IBAction func bluetoothEnabled(_ sender: Any?) {
+        let enabled = (self.bluetoothEnabledCheckbox.state == .on)
+        AppDefaultsStore.Preferences.bluetoothEnabled = enabled
+
+        let provider = AppDelegate.shared().bluetoothConnectionProvider
+        if enabled {
+            provider.start()
+        } else {
+            provider.stop()
+        }
+        self.updateBluetoothStatusLabel()
+    }
+
+    private func updateBluetoothStatusLabel() {
+        guard self.bluetoothStatusLabel != nil else { return }
+
+        if !AppDefaultsStore.Preferences.bluetoothEnabled {
+            self.bluetoothStatusLabel.stringValue = NSLocalizedString("Bluetooth connections disabled", comment: "")
+        } else if AppDelegate.shared().bluetoothConnectionProvider.isAdvertising {
+            self.bluetoothStatusLabel.stringValue = NSLocalizedString("Bluetooth connections active", comment: "")
+        } else {
+            self.bluetoothStatusLabel.stringValue = NSLocalizedString("Bluetooth connections unavailable - check that Bluetooth is turned on", comment: "")
+        }
     }
     
     @IBAction func deviceTypeAction (_ sender: Any?) {
