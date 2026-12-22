@@ -135,9 +135,16 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
         self.publishService()
         self.registerForIncomingChannels()
 
-        self.scanTimer = Timer.scheduledTimer(withTimeInterval: Self.scanInterval, repeats: true) { [weak self] _ in
+        // Timer.scheduledTimer's convenience initializer only schedules on the run loop's
+        // .default mode, which AppKit stops servicing while a menu is tracking (the status
+        // bar's own dropdown included) - so this would silently stop rescanning for the KDE
+        // Connect Bluetooth service for as long as that menu stayed open. .common keeps it
+        // firing regardless.
+        let timer = Timer(timeInterval: Self.scanInterval, repeats: true) { [weak self] _ in
             self?.scanPairedDevices()
         }
+        RunLoop.main.add(timer, forMode: .common)
+        self.scanTimer = timer
         self.scanPairedDevices()
     }
 
@@ -184,39 +191,88 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
     /// with the hex attribute ID; values follow `IOBluetoothSDPDataElement`'s
     /// dictionary format.
     private func publishService() {
+        guard let serviceRecord = self.publishServiceRecord(preferredChannel: Self.preferredRFCOMMChannel) else { return }
+
+        var channelID: BluetoothRFCOMMChannelID = 0
+        guard serviceRecord.getRFCOMMChannelID(&channelID) == kIOReturnSuccess else {
+            Logger.network.error("Bluetooth: published service record has no RFCOMM channel ID")
+            serviceRecord.remove()
+            return
+        }
+
+        // When the requested channel is taken, macOS listens on another one but can
+        // keep advertising the requested number in the record it serves to peers
+        // (seen on-device: peers kept dialing channel 3, which belongs to macOS's
+        // own Bluetooth-Incoming-Port serial service, while our listener sat on 1).
+        // Republish asking for the channel we actually got, so the two agree.
+        if channelID != Self.preferredRFCOMMChannel {
+            Logger.network.info("Bluetooth: RFCOMM channel \(Self.preferredRFCOMMChannel, privacy: .public) unavailable, republishing on assigned channel \(channelID, privacy: .public)")
+            serviceRecord.remove()
+            guard let republished = self.publishServiceRecord(preferredChannel: channelID) else { return }
+            var republishedChannelID: BluetoothRFCOMMChannelID = 0
+            guard republished.getRFCOMMChannelID(&republishedChannelID) == kIOReturnSuccess else {
+                Logger.network.error("Bluetooth: republished service record has no RFCOMM channel ID")
+                republished.remove()
+                return
+            }
+            if republishedChannelID != channelID {
+                Logger.network.error("Bluetooth: republished record moved to channel \(republishedChannelID, privacy: .public), peers may not reach us")
+            }
+            self.publishedServiceRecord = republished
+            channelID = republishedChannelID
+        } else {
+            self.publishedServiceRecord = serviceRecord
+        }
+
+        Logger.network.info("Bluetooth: advertising KDE Connect service on RFCOMM channel \(channelID, privacy: .public)")
+    }
+
+    /// RFCOMM channel requested for our service. Channels 1-3 are commonly
+    /// claimed by macOS's own services (Bluetooth-Incoming-Port among them),
+    /// so ask for one further up; macOS picks another if it's taken.
+    private static let preferredRFCOMMChannel: BluetoothRFCOMMChannelID = 12
+
+    private func publishServiceRecord(preferredChannel: BluetoothRFCOMMChannelID) -> IOBluetoothSDPServiceRecord? {
         guard let sdpUUID = self.makeServiceUUID() else {
             Logger.network.error("Bluetooth: failed to build service UUID for SDP record")
-            return
+            return nil
         }
 
         let serviceDictionary: [String: Any] = [
             "0001 - ServiceClassIDList": [sdpUUID],
             "0100 - ServiceName": BluetoothConstants.serviceName,
-            // L2CAP, then RFCOMM with a preferred channel - the OS assigns
-            // another one if it's in use; read the real number back below
-            // via getRFCOMMChannelID(_:). In IOBluetoothSDPDataElement's
+            // L2CAP, then RFCOMM with the channel. In IOBluetoothSDPDataElement's
             // dictionary format a bare Data is a UUID, and the channel is a
             // 1-byte unsigned integer (type 1, size 1).
             "0004 - ProtocolDescriptorList": [
                 [Data([0x01, 0x00])],
-                [Data([0x00, 0x03]), ["DataElementType": 1, "DataElementSize": 1, "DataElementValue": 3]]
+                [Data([0x00, 0x03]), ["DataElementType": 1, "DataElementSize": 1, "DataElementValue": Int(preferredChannel)]]
             ]
         ]
 
         guard let serviceRecord = IOBluetoothSDPServiceRecord.publishedServiceRecord(with: serviceDictionary) else {
             Logger.network.error("Bluetooth: failed to publish KDE Connect SDP service record")
-            return
+            return nil
         }
-        self.publishedServiceRecord = serviceRecord
+        return serviceRecord
+    }
 
-        var channelID: BluetoothRFCOMMChannelID = 0
-        guard serviceRecord.getRFCOMMChannelID(&channelID) == kIOReturnSuccess else {
-            Logger.network.error("Bluetooth: published service record has no RFCOMM channel ID")
-            self.publishedServiceRecord = nil
-            return
-        }
-
-        Logger.network.info("Bluetooth: advertising KDE Connect service on RFCOMM channel \(channelID, privacy: .public)")
+    /// Bluetooth being switched off drops every published SDP record and channel
+    /// registration, and nothing restores them when it comes back on - peers'
+    /// SDP lookups then find no KDE Connect service at all. Called from each
+    /// scan: re-advertises after the controller comes back on.
+    private var wasPoweredOn = true
+    private func readvertiseIfPowerCycled() {
+        let poweredOn = IOBluetoothHostController.default()?.powerState == kBluetoothHCIPowerStateON
+        defer { self.wasPoweredOn = poweredOn }
+        guard poweredOn, !self.wasPoweredOn else { return }
+        Logger.network.info("Bluetooth: controller powered back on, re-advertising KDE Connect service")
+        self.incomingChannelNotification?.unregister()
+        self.incomingChannelNotification = nil
+        self.publishedServiceRecord?.remove()
+        self.publishedServiceRecord = nil
+        self.publishService()
+        self.registerForIncomingChannels()
     }
 
     /// Registers to be notified whenever a peer opens an RFCOMM channel to
@@ -275,10 +331,17 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
     /// one we're not already talking to or querying, to see if any of them
     /// are running KDE Connect's Bluetooth service right now.
     private func scanPairedDevices() {
+        self.readvertiseIfPowerCycled()
         guard let pairedDevices = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] else { return }
 
         for device in pairedDevices {
             guard let address = device.addressString else { continue }
+            // On current macOS an SDP query becomes a bluetoothd "connect services"
+            // request, queued one device at a time - querying every paired headset,
+            // keyboard and out-of-range gadget each scan kept that queue busy retrying
+            // absent devices, so the phone's records were never actually re-read (and
+            // it pokes audio devices to connect). Same filter as KDE Connect Android.
+            guard Self.canRunKDEConnect(device) else { continue }
             guard !self.addressesInProgress.contains(address) else { continue }
             guard !self.hasConnection(toAddress: address) else { continue }
             if let deviceId = self.deviceIdsByAddress[address],
@@ -289,12 +352,9 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
 
             self.addressesInProgress.insert(address)
             self.sdpQueryStartTimes[address] = Date()
-            let result: IOReturn
-            if let sdpUUID = self.makeServiceUUID() {
-                result = device.performSDPQuery(self, uuids: [sdpUUID])
-            } else {
-                result = device.performSDPQuery(self)
-            }
+            // A full query, so every cached record for the device is replaced - KDE
+            // Connect gets a new RFCOMM channel each time it restarts its listener.
+            let result = device.performSDPQuery(self)
             guard result == kIOReturnSuccess else {
                 Logger.network.debug("Bluetooth: SDP query to \(address, privacy: .public) failed to start, status \(result, privacy: .public)")
                 self.addressesInProgress.remove(address)
@@ -308,6 +368,13 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
                 self.connectIfServiceAdvertised(by: device)
             }
         }
+    }
+
+    /// Phones and computers only, by Bluetooth major device class.
+    private static func canRunKDEConnect(_ device: IOBluetoothDevice) -> Bool {
+        let majorClass = device.deviceClassMajor
+        return majorClass == BluetoothDeviceClassMajor(kBluetoothDeviceClassMajorPhone)
+            || majorClass == BluetoothDeviceClassMajor(kBluetoothDeviceClassMajorComputer)
     }
 
     /// Forgets open connections that have since closed, along with their sockets.
@@ -348,7 +415,15 @@ public class BluetoothConnectionProvider: NSObject, ConnectionDelegate {
         guard self.isStarted, let address = device.addressString else { return }
         guard !self.hasConnection(toAddress: address) else { return }
         guard let sdpUUID = self.makeServiceUUID() else { return }
-        guard let serviceRecord = device.getServiceRecord(for: sdpUUID) else {
+        let matchingRecords = ((device.services as? [IOBluetoothSDPServiceRecord]) ?? []).filter { $0.matchesUUIDArray([sdpUUID]) }
+        let channels: [String] = matchingRecords.map { record in
+            var channel: BluetoothRFCOMMChannelID = 0
+            return record.getRFCOMMChannelID(&channel) == kIOReturnSuccess ? String(channel) : "?"
+        }
+        Logger.network.debug("Bluetooth: \(address, privacy: .public) advertises \(matchingRecords.count, privacy: .public) KDE Connect record(s), channels \(channels.joined(separator: ","), privacy: .public)")
+        // If macOS kept an old record next to the fresh one, the fresh one was
+        // added last.
+        guard let serviceRecord = matchingRecords.last else {
             // Paired, but not currently running KDE Connect's Bluetooth service.
             return
         }
