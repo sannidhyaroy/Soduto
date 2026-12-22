@@ -98,6 +98,20 @@ enum AppDefaultsStore {
             get { UserDefaults.standard.integer(forKey: "\(base).devicetype") }
             set { UserDefaults.standard.set(newValue, forKey: "\(base).devicetype") }
         }
+
+        /// Whether to connect to other devices over Bluetooth, not just the
+        /// local network. Defaults to on, matching the service toggles below.
+        static var bluetoothEnabled: Bool {
+            get { UserDefaults.standard.serviceBool("\(base).bluetoothenabled") }
+            set { UserDefaults.standard.set(newValue, forKey: "\(base).bluetoothenabled") }
+        }
+
+        /// Only post the phone's SMS notifications to macOS; others still appear in
+        /// the device dashboard's Notifications history. Defaults to off.
+        static var smsNotificationsOnly: Bool {
+            get { UserDefaults.standard.bool(forKey: "\(base).smsnotificationsonly") }
+            set { UserDefaults.standard.set(newValue, forKey: "\(base).smsnotificationsonly") }
+        }
         
         // MARK: Service Enable/Disable
         

@@ -79,12 +79,17 @@ final class SMSDataModel: ObservableObject {
         
         let deviceId = device.id
         
+        // Throttle rather than debounce: the phone sends the conversation list
+        // one packet per thread, and over a slow link (Bluetooth) those keep
+        // arriving for tens of seconds. A debounce would hold the whole list
+        // back until they stop; throttling shows threads as they come in.
         smsService.$conversations
             .map { $0[deviceId] ?? [:] }
-            .debounce(for: .milliseconds(200), scheduler: DispatchQueue.main)
+            .throttle(for: .milliseconds(300), scheduler: DispatchQueue.main, latest: true)
             .sink { [weak self] in
                 self?.conversations = $0
                 self?.attemptPendingNewConversationSelection()
+                self?.attemptPendingNotificationTitleSelection()
             }
             .store(in: &cancellables)
         
@@ -126,7 +131,52 @@ final class SMSDataModel: ObservableObject {
     }
     
     // MARK: Commands
-    
+
+    /// Opens the conversation an SMS notification came from. The notification only
+    /// carries the title the phone showed (a contact name, a number, or a group's
+    /// name), so match it against the thread titles shown in the list, newest first.
+    /// If the list hasn't arrived yet (dashboard just opened), try again as it does.
+    func selectThread(matchingNotificationTitle title: String) {
+        pendingNotificationTitle = title
+        pendingNotificationTitleTimeout?.cancel()
+        pendingNotificationTitleTimeout = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.pendingNotificationTitle = nil
+        }
+        attemptPendingNotificationTitleSelection()
+    }
+
+    private var pendingNotificationTitle: String?
+    private var pendingNotificationTitleTimeout: Task<Void, Never>?
+
+    private func attemptPendingNotificationTitleSelection() {
+        guard let title = pendingNotificationTitle else { return }
+        let wanted = Self.normalizedTitle(title)
+        let match = conversations.values
+            .sorted { ($0.messages.first?.date ?? .distantPast) > ($1.messages.first?.date ?? .distantPast) }
+            .first { thread in
+                if Self.normalizedTitle(threadTitle(for: thread)) == wanted { return true }
+                // 1-on-1 threads: also compare the bare number, in case the phone showed a
+                // number the Mac has a contact name for (or the other way round).
+                guard Set(thread.addresses).count == 1, let address = thread.addresses.first else { return false }
+                return Self.normalizedTitle(displayName(for: address)) == wanted
+                    || Self.digits(address).hasSuffix(Self.digits(title)) && Self.digits(title).count >= 7
+            }
+        guard let match else { return }
+        pendingNotificationTitle = nil
+        pendingNotificationTitleTimeout?.cancel()
+        selectThread(match.id)
+    }
+
+    private static func normalizedTitle(_ s: String) -> String {
+        s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private static func digits(_ s: String) -> String {
+        s.filter(\.isNumber)
+    }
+
     func selectThread(_ id: Int64?) {
         // This method is invoked from SwiftUI's List selection binding (see `composeAwareSelection` in ConversationListView), which fires DURING the view update phase
         // Mutating `@Published` state mid-update triggers SwiftUI's "Publishing changes from within view updates is not allowed" runtime warning

@@ -58,7 +58,7 @@ public class FindMyService: NSObject, BidirectionalService {
     public func actions(for device: Device) -> [ServiceAction] {
         guard outgoingEnabled else { return [] }
         guard device.incomingCapabilities.contains(DataPacket.findMyRequestPacketType) else { return [] }
-        return [ServiceAction(id: ActionId.findMy.rawValue, title: "Find My Device", description: "Ring the device so you can find it", service: self, device: device)]
+        return [ServiceAction(id: ActionId.findMy.rawValue, title: "Find My Device", description: "Ring the device so you can find it", service: self, device: device, imageName: "location.circle")]
     }
 
     public func performAction(_ id: ServiceAction.Id, forDevice device: Device, userInfo: [String: Any]?) {

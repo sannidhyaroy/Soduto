@@ -252,8 +252,7 @@ private final class ContextualSeparatorFormatter {
     
     func string(from date: Date) -> String {
         let cal = Calendar.current
-        if cal.isDateInToday(date) { return "Today" }
-        if cal.isDateInYesterday(date) { return "Yesterday" }
+        if let label = RelativeDayLabel.string(for: date, calendar: cal) { return label }
         let daysAgo = cal.dateComponents([.day], from: date, to: Date()).day ?? 0
         if daysAgo < 7 { return weekday.string(from: date) }
         if cal.component(.year, from: date) == cal.component(.year, from: Date()) {

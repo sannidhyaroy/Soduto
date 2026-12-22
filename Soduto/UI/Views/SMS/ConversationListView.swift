@@ -391,6 +391,24 @@ struct SoftSpinner: View {
     }
 }
 
+/// Localized "Today"/"Yesterday" wording for a date that falls on one of those days, else nil.
+/// Shared (not `private`) so the day-boundary logic isn't hardcoded separately in every
+/// formatter that needs it - `ConversationDetailView.ContextualSeparatorFormatter` uses it too.
+final class RelativeDayLabel {
+    private static let formatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateStyle = .short
+        f.timeStyle = .none
+        f.doesRelativeDateFormatting = true
+        return f
+    }()
+
+    static func string(for date: Date, calendar: Calendar = .current) -> String? {
+        guard calendar.isDateInToday(date) || calendar.isDateInYesterday(date) else { return nil }
+        return formatter.string(from: date)
+    }
+}
+
 /// Picks a compact format based on how far in the past the given date is.
 private final class ContextualDateFormatter {
     private let time = DateFormatter()
@@ -409,7 +427,7 @@ private final class ContextualDateFormatter {
         let cal = Calendar.current
         let now = Date()
         if cal.isDateInToday(date) { return time.string(from: date) }
-        if cal.isDateInYesterday(date) { return "Yesterday" }
+        if cal.isDateInYesterday(date) { return RelativeDayLabel.string(for: date, calendar: cal) ?? "Yesterday" }
         let daysAgo = cal.dateComponents([.day], from: date, to: now).day ?? 0
         if daysAgo < 7 { return weekday.string(from: date) }
         if cal.component(.year, from: date) == cal.component(.year, from: now) {

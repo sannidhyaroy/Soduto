@@ -52,18 +52,46 @@ import UserNotifications
 ///
 /// Notification synchronization is best-effort and prioritizes local UI consistency.
 /// Due to KDE Connect protocol limitations, some remote notifications may not be mirrored.
-public class NotificationsService: Service, DownloadTaskDelegate, UserNotificationActionHandler {
+public class NotificationsService: Service, DownloadTaskDelegate, UserNotificationActionHandler, ObservableObject {
     
     // MARK: Types
     
     public typealias NotificationId = String
-    
+
+    /// All notification-icon files in NSTemporaryDirectory (which is shared with every other
+    /// unsandboxed process for this user) are named with this prefix, so `cleanupStaleIconFiles`
+    /// can recognize and remove only our own files instead of any `.png`/`.part` it finds there.
+    fileprivate static let iconFilePrefix = "soduto-notification-icon-"
+
+    /// Android SMS apps, by package ID, for the "Only Show SMS Notifications" preference.
+    private static let smsPackages: Set<String> = [
+        "com.google.android.apps.messaging",    // Google Messages
+        "com.samsung.android.messaging",        // Samsung Messages
+        "com.android.mms",                      // AOSP / OEM Messaging
+        "com.android.messaging",                // AOSP Messaging
+        "org.fossify.messages",                 // Fossify Messages
+        "com.simplemobiletools.smsmessenger",   // Simple SMS Messenger
+        "xyz.klinker.messenger",                // Pulse SMS
+        "com.textra",                           // Textra SMS
+        "com.jio.messageslite",                 // JioMessages
+        "com.oneplus.mms",                      // OnePlus Messages
+        "com.motorola.messaging",               // Motorola Messages
+    ]
+
+    static func isSMSApp(_ packageId: String?) -> Bool {
+        guard let packageId else { return false }
+        return smsPackages.contains(packageId)
+    }
+
     enum UserInfoProperty: String {
         case deviceId = "com.soduto.services.notifications.deviceId"
         case notificationId = "com.soduto.services.notifications.notificationId"
         case requestReplyId = "com.soduto.services.notifications.requestReplyId"
         case isCancelable = "com.soduto.services.notifications.isCancelable"
         case contentHash = "com.soduto.services.notifications.contentHash"
+        case packageId = "com.soduto.services.notifications.packageId"
+        /// The conversation title the phone showed: the group's name, else the sender.
+        case conversationTitle = "com.soduto.services.notifications.conversationTitle"
     }
     
     enum ActionId: ServiceAction.Id {
@@ -162,7 +190,7 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
         
         func streamForTempDownload() -> TempIconDownloadStream? {
             let temporaryDirectory = NSTemporaryDirectory()
-            let randomUuidForFileName = "\(UUID().uuidString)"
+            let randomUuidForFileName = "\(NotificationsService.iconFilePrefix)\(UUID().uuidString)"
             let tempFileURL = URL(fileURLWithPath: randomUuidForFileName, relativeTo: URL(fileURLWithPath: temporaryDirectory, isDirectory: true))
             
             var partFileURL = tempFileURL.appendingPathExtension("part")
@@ -211,7 +239,7 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
         func copyFileToCache(url fileURL: URL, hash fileHash: String) throws -> URL {
             guard isValidHash(fileHash) else { throw DataPacket.NotificationError.invalidPayloadHash }
             
-            let finalFileURL = fileURL.deletingLastPathComponent().appendingPathComponent("\(fileHash).png.cache")
+            let finalFileURL = fileURL.deletingLastPathComponent().appendingPathComponent("\(NotificationsService.iconFilePrefix)\(fileHash).png.cache")
             if FileManager.default.fileExists(atPath: finalFileURL.path) {
                 Logger.services.debug("Cache icon already exists for hash \(fileHash, privacy: .public): \(finalFileURL.path, privacy: .public)")
                 return finalFileURL
@@ -234,7 +262,7 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
         }
         
         func copyFileFromCache(url fileURL: URL, notificationId: String) throws -> URL {
-            let safeFileName = sanitize(notificationId) + ".png"
+            let safeFileName = NotificationsService.iconFilePrefix + sanitize(notificationId) + ".png"
             let finalFileURL = fileURL.deletingLastPathComponent().appendingPathComponent(safeFileName)
             if FileManager.default.fileExists(atPath: finalFileURL.path) {
                 Logger.services.debug("Notification icon already exists for \(notificationId, privacy: .public): \(finalFileURL.path, privacy: .public)")
@@ -372,6 +400,56 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
     
     private let iconState = IconStateManager()
     private let state = NotificationStateManager()
+
+    /// A read-only log of received notifications per device, for the Dashboard's
+    /// Notifications section - `showNotification(for:from:)` is otherwise fire-and-
+    /// forget straight to `UNUserNotificationCenter`, with nothing kept around to
+    /// show a history of what arrived. Session-only (not persisted to disk), capped
+    /// per device, and (like `cleanup(for:)`) not cleared on disconnect.
+    @MainActor
+    @Published public private(set) var history: [Device.Id: [NotificationRecord]] = [:]
+
+    private static let maxHistoryPerDevice = 200
+
+    /// Whether a device can send notifications at all, for the dashboard's
+    /// Notifications tab to decide whether to show itself for this device.
+    public static func deviceSupportsNotifications(_ device: Device) -> Bool {
+        return device.incomingCapabilities.contains(DataPacket.notificationPacketType)
+    }
+
+    public struct NotificationRecord: Identifiable {
+        /// The KDE Connect notification id - stable across updates to the same
+        /// notification, so a later update replaces its entry instead of duplicating it.
+        public let id: String
+        public let appName: String
+        public let title: String
+        public let body: String
+        public let timestamp: Date
+        public let iconURL: URL?
+        public let isCancelable: Bool
+        public let isRepliable: Bool
+    }
+
+    @MainActor
+    private func recordHistory(_ record: NotificationRecord, for deviceId: Device.Id) {
+        var deviceHistory = history[deviceId] ?? []
+        if let index = deviceHistory.firstIndex(where: { $0.id == record.id }) {
+            deviceHistory[index] = record
+        } else {
+            deviceHistory.insert(record, at: 0)
+        }
+        if deviceHistory.count > Self.maxHistoryPerDevice {
+            deviceHistory.removeLast(deviceHistory.count - Self.maxHistoryPerDevice)
+        }
+        history[deviceId] = deviceHistory
+    }
+
+    /// Clears a device's notification history. Doesn't touch anything already
+    /// delivered to macOS's own Notification Center.
+    @MainActor
+    public func clearHistory(for deviceId: Device.Id) {
+        history[deviceId] = []
+    }
     
     /// Manager to ensure startup cleanup only runs once per app session (static, process-wide)
     private static let cleanupManager = StartupCleanupManager()
@@ -544,7 +622,7 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
         guard device.pairingStatus == .Paired else { return [] }
         
         return [
-            ServiceAction(id: ActionId.refresh.rawValue, group: "setup", title: "Request Notifications", description: "Send notification request to the remote device", service: self, device: device)
+            ServiceAction(id: ActionId.refresh.rawValue, group: "setup", title: "Request Notifications", description: "Send notification request to the remote device", service: self, device: device, imageName: "bell")
         ]
     }
     
@@ -576,7 +654,7 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
             if success {
                 do {
                     // Sanitize the notification ID for use in filename (remove |, :, etc.)
-                    let safeFileName = sanitizeForFilename(info.notificationId) + ".png"
+                    let safeFileName = NotificationsService.iconFilePrefix + sanitizeForFilename(info.notificationId) + ".png"
                     let finalFileURL = try await self.iconState.renamePartFile(url: info.partFileURL, to: safeFileName)
                     Logger.services.debug("downloadTask saving icon to: \(finalFileURL.path, privacy: .public)")
                     Logger.services.debug("Notification id: \(info.notificationId, privacy: .public)")
@@ -624,14 +702,23 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
     /// - **Reply**: Sends the user's text reply to the remote device
     /// - **Action1/2/3**: Sends the semantic action string stored in userInfo to trigger the remote action
     /// - **Copy OTP**: Copies the detected OTP from userInfo to the clipboard (no device interaction)
-    /// - **Default (body click)**: Ignored - notification remains visible
+    /// - **Default (body click)**: Opens the conversation for SMS apps; ignored otherwise. The notification remains visible either way
     public static func handleAction(for response: UNNotificationResponse, context: UserNotificationContext) {
         let userInfo = response.notification.request.content.userInfo
         
-        // Clicking the notification body should do nothing - the notification stays visible.
+        // Clicking the notification body does nothing else - the notification stays visible.
         // Users must use the explicit "Dismiss" button to dismiss on both macOS and Android.
         // See the Dismiss Philosophy documentation above.
+        // The one exception: an SMS notification opens its conversation in the dashboard's
+        // Messages section (the notification itself stays, as for any other click).
         if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+            if NotificationsService.isSMSApp(userInfo[UserInfoProperty.packageId.rawValue] as? String),
+               let deviceId = userInfo[UserInfoProperty.deviceId.rawValue] as? String,
+               let conversationTitle = userInfo[UserInfoProperty.conversationTitle.rawValue] as? String {
+                MainActor.assumeIsolated {
+                    AppDelegate.shared().statusBarMenuController.showConversation(deviceId: deviceId, notificationTitle: conversationTitle)
+                }
+            }
             return
         }
         
@@ -888,10 +975,11 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
             var cleanedCount = 0
             
             for fileName in tempContents {
-                // Only clean up files that look like our notification icons
+                // Only clean up files we created ourselves - NSTemporaryDirectory is shared
+                // with every other unsandboxed process for this user, so matching on
+                // extension alone (as this used to) could delete someone else's temp files.
+                guard fileName.hasPrefix(NotificationsService.iconFilePrefix) else { continue }
                 let isNotificationIcon = fileName.hasSuffix(".png") || fileName.hasSuffix(".png.cache") || fileName.hasSuffix(".part")
-                
-                // Skip files that don't match our patterns
                 guard isNotificationIcon else { continue }
                 
                 let filePath = (tempDirectory as NSString).appendingPathComponent(fileName)
@@ -971,6 +1059,12 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
         }
         if let otp = otpCode {
             userInfo[UserNotificationManager.Property.otpCode.rawValue] = otp
+        }
+        if let packageId {
+            userInfo[UserInfoProperty.packageId.rawValue] = packageId
+        }
+        if let conversationTitle = groupName ?? title, !conversationTitle.isEmpty {
+            userInfo[UserInfoProperty.conversationTitle.rawValue] = conversationTitle
         }
         
         notification.userInfo = userInfo
@@ -1113,7 +1207,10 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
             } else {
                 contentForHash = body ?? ticker
             }
-            let currentContentHash = StableHashing.sha256(contentForHash)
+            // Include the post time: a re-send after reconnecting keeps it, but another message
+            // that updates the same notification gets a new one. Without it, a second identical
+            // text in a conversation ("ok", "ok") was skipped as a reconnection duplicate.
+            let currentContentHash = StableHashing.sha256(contentForHash + "\u{1D}" + (dataPacket.getPostTime() ?? ""))
             
             // Interact with MainActor state
             let shouldShow = await MainActor.run { () -> Bool in
@@ -1166,7 +1263,28 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
                 actions: actions,
                 otpCode: otpCode
             )
-            
+
+            await MainActor.run {
+                self.recordHistory(NotificationRecord(
+                    id: packetNotificationId,
+                    appName: appName,
+                    title: notification.subtitle,
+                    body: notification.body,
+                    timestamp: Date(),
+                    iconURL: notificationIconURL,
+                    isCancelable: isCancelable,
+                    isRepliable: replyId != nil
+                ), for: device.id)
+            }
+
+            // "Only Show SMS Notifications": keep it in the dashboard's history above,
+            // but don't post anything but SMS to macOS.
+            if AppDefaultsStore.Preferences.smsNotificationsOnly,
+               !NotificationsService.isSMSApp(packageId ?? nil) {
+                Logger.services.debug("Notification not shown (SMS only): \(appName, privacy: .public) - \(packetNotificationId, privacy: .public)")
+                return
+            }
+
             /// Set Notification App Icon
             /// UNNotificationAttachment MOVES the file to its data store, so we must copy it first
             if let iconURL = notificationIconURL {
@@ -1175,7 +1293,7 @@ public class NotificationsService: Service, DownloadTaskDelegate, UserNotificati
                 do {
                     // Create a temporary copy for the attachment (will be moved by the system)
                     tempCopyURL = iconURL.deletingLastPathComponent()
-                        .appendingPathComponent(UUID().uuidString + ".png")
+                        .appendingPathComponent(NotificationsService.iconFilePrefix + UUID().uuidString + ".png")
                     try FileManager.default.copyItem(at: iconURL, to: tempCopyURL!)
                     
                     // Use sanitized identifier for attachment
@@ -1531,6 +1649,7 @@ fileprivate extension DataPacket {
         case isCancel = "isCancel"           /// (boolean): True if the notification was dismissed in the peer device.
         case silent = "silent"               /// (boolean): True if this notification should be silent.
         case payloadHash = "payloadHash"     /// (string): The hash of the payload
+        case time = "time"                   /// (string): When the notification was posted on the peer, in ms since 1970
     }
     
     /// Represents a single message in a conversation notification.
@@ -1698,6 +1817,16 @@ fileprivate extension DataPacket {
         return value.boolValue
     }
     
+    /// The time the notification was posted on the peer (Android's `postTime`), as sent.
+    /// Unchanged when a notification is re-sent after reconnecting; new when the app
+    /// updates its notification, e.g. for another message in the same conversation.
+    func getPostTime() -> String? {
+        guard let value = body[NotificationProperty.time.rawValue] else { return nil }
+        if let string = value as? String { return string }
+        if let number = value as? NSNumber { return number.stringValue }
+        return nil
+    }
+
     func getSilentFlag() throws -> Bool {
         try self.validateNotificationType()
         guard body.keys.contains(NotificationProperty.silent.rawValue) else { return false }
